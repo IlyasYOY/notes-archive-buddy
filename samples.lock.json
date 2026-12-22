@@ -1,0 +1,362 @@
+[
+  {
+    "archive": "ru",
+    "key": "hw_dataset/2/reuse11/ФотоТемное/1.jpg",
+    "dest": "ru_2_reuse11_dark.jpg",
+    "sha256": "f46e2e55960ef10cebac6af818d322379f74ed6f39c862c1e22b7d869161c9ed"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/2/reuse11/Сканы/1.jpg",
+    "dest": "ru_2_reuse11_scan.jpg",
+    "sha256": "951b55a22e26ef78697212f70fa66f23d83e514846cde81c7a49fdbfc176b3f1"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/2/reuse11/ФотоСветлое/1.jpg",
+    "dest": "ru_2_reuse11_bright.jpg",
+    "sha256": "9ae2ede4b72e98a5e8ff8837a573bda62cf99ef7a854046e1fce0cd814fc7b4f"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/2/reuse11.txt",
+    "dest": "ru_2_reuse11.txt",
+    "sha256": "792d1c5d368b501ac94b09b1f59e0f1917e110bc4a44758177f3e7c909ef82b9"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/2/reuse8/ФотоТемное/1.jpg",
+    "dest": "ru_2_reuse8_dark.jpg",
+    "sha256": "aac94e84a8f2f8c853d435d0f0464a0493f47e23b13ab95c231fac60870e6fe5"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/2/reuse8/Сканы/1.jpg",
+    "dest": "ru_2_reuse8_scan.jpg",
+    "sha256": "dcb1f23a759d0b5975b6f7c87b7974b3241f52a80a59ecd729492843a35095f8"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/2/reuse8/ФотоСветлое/1.jpg",
+    "dest": "ru_2_reuse8_bright.jpg",
+    "sha256": "44a0254962e470ba8c45edd97f7a49209754ecc58a7727dca72fc632f674277c"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/2/reuse8.txt",
+    "dest": "ru_2_reuse8.txt",
+    "sha256": "2329c91572f05ac64a8b0b724eebd23083f9ba93e10a9e6c2d104f0db770cd54"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/9/reuse1/ФотоТемное/1.jpg",
+    "dest": "ru_9_reuse1_dark.jpg",
+    "sha256": "22b011d84e42086cd2f718fc798fb2c7493903b3a135ddde5b1bbebfdc4bcfc1"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/9/reuse1/Сканы/1.jpg",
+    "dest": "ru_9_reuse1_scan.jpg",
+    "sha256": "3afc35e1f6018505bfe8c2d129822a6a77f69a30e797b2bbd21daa1010925df4"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/9/reuse1/ФотоСветлое/1.jpg",
+    "dest": "ru_9_reuse1_bright.jpg",
+    "sha256": "35e9cbe4e4489957280a818d50aa02d53656699f8ea5f0ddec81caac727998b2"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/9/reuse1.txt",
+    "dest": "ru_9_reuse1.txt",
+    "sha256": "5e1106b1384867fa19eb3a03ed0657cc5deabac5aab9558e85c5562a067ba7bd"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/9/reuse0/ФотоТемное/1.jpg",
+    "dest": "ru_9_reuse0_dark.jpg",
+    "sha256": "e9203bba79472597572b5bda57f5863522c5625f3df2e3a11eb5685e91b7b537"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/9/reuse0/Сканы/1.jpg",
+    "dest": "ru_9_reuse0_scan.jpg",
+    "sha256": "cd50c9e04fdbdea29ea7cf3f6d424d4919365478d0c1eddd68ca5360bbcfd9e4"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/9/reuse0/ФотоСветлое/1.jpg",
+    "dest": "ru_9_reuse0_bright.jpg",
+    "sha256": "e879189755c7dcf8a31a8a9a04718629ea89e178cb223ea3e3aa0f66c8d694ef"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/9/reuse0.txt",
+    "dest": "ru_9_reuse0.txt",
+    "sha256": "92250cfd14f16ea719d4210e87b7608dda5511925516963f0571fc0247d7a261"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/9/reuse10/ФотоТемное/1.jpg",
+    "dest": "ru_9_reuse10_dark.jpg",
+    "sha256": "f72894a25240c2f4b5b2e5d1eb88a156f45acf24dd299b700171737b470fbe87"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/9/reuse10/Сканы/1.jpg",
+    "dest": "ru_9_reuse10_scan.jpg",
+    "sha256": "c788da73fcc087278041001bd15f19cc8af44859eeab0f6b563222916824cd40"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/9/reuse10/ФотоСветлое/1.jpg",
+    "dest": "ru_9_reuse10_bright.jpg",
+    "sha256": "a1e599d1f3dbf4adf18183e7ecf85bc8577842d9c6493ad6d38613f7718afdce"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/9/reuse10.txt",
+    "dest": "ru_9_reuse10.txt",
+    "sha256": "114a4a03754c0df0fbf678cbb11acfaaefbb0abcdf2199be6b6282d1543d813a"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/9/original9/ФотоТемное/1.jpg",
+    "dest": "ru_9_original9_dark.jpg",
+    "sha256": "a3abdbf5fe323e26dd6fe99404440896527b36ac550f7fe81f83f433884943e0"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/9/original9/Сканы/1.jpg",
+    "dest": "ru_9_original9_scan.jpg",
+    "sha256": "3a7998a48535c47ef446490263237ab2669129176b85ec87373092e6d90cfea6"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/9/original9/ФотоСветлое/1.jpg",
+    "dest": "ru_9_original9_bright.jpg",
+    "sha256": "8f8ca6e6abd2f230cd662ddf22d340793bbc7169533e2ff8756f8862c5388669"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/9/original9.txt",
+    "dest": "ru_9_original9.txt",
+    "sha256": "f0a0777d9c06b5d3dd54574b8a1c337fe5cc790658880e5d3b824a058d6780ab"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/13/reuse3/ФотоТемное/1.jpg",
+    "dest": "ru_13_reuse3_dark.jpg",
+    "sha256": "e7b056f8da7de4b3408dc450d25622654fb2b45398eff7ab64f68a6f1339ed8c"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/13/reuse3/Сканы/1.jpg",
+    "dest": "ru_13_reuse3_scan.jpg",
+    "sha256": "abe6b7b794a9538b2f54051d873439c09ff591096ee3a2228448a8d4823d594d"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/13/reuse3/ФотоСветлое/1.jpg",
+    "dest": "ru_13_reuse3_bright.jpg",
+    "sha256": "5ec28628e498d5076306e3ce4deb096f4df591d8b03aacf30b171694ff6ce90e"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/13/reuse3.txt",
+    "dest": "ru_13_reuse3.txt",
+    "sha256": "8aa2acb7c6362b23c63b54deca5928db4b203e76b9fb48e46f5f0ed022787d38"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/13/reuse4/ФотоТемное/1.jpg",
+    "dest": "ru_13_reuse4_dark.jpg",
+    "sha256": "627eea9f67ca06385ec2f08651cd6dafbd22fd38cde22a39e344420627a6cddf"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/13/reuse4/Сканы/1.jpg",
+    "dest": "ru_13_reuse4_scan.jpg",
+    "sha256": "b9ba00360ca577cfc8acea6da91d61d1f17ac8f90bece4806d941b0776957b27"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/13/reuse4/ФотоСветлое/1.jpg",
+    "dest": "ru_13_reuse4_bright.jpg",
+    "sha256": "dd931582d7ab1442587fde33765e6d5e9cb666e413b4ca797225460e3fc6ac26"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/13/reuse4.txt",
+    "dest": "ru_13_reuse4.txt",
+    "sha256": "09ac59884fd467e2ed80121f4e9bbf7dc092fd69b5fa3c17557fe772dd427690"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/13/reuse2/ФотоТемное/1.jpg",
+    "dest": "ru_13_reuse2_dark.jpg",
+    "sha256": "d28fc6bcceb7361444625c48cb626f3cc5f5970237033f9be1bbfaa494166cca"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/13/reuse2/Сканы/1.jpg",
+    "dest": "ru_13_reuse2_scan.jpg",
+    "sha256": "416967626a8b1073b28f59c1e420c8698b684e73d3e8d91dc13a26997f4b9c52"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/13/reuse2/ФотоСветлое/1.jpg",
+    "dest": "ru_13_reuse2_bright.jpg",
+    "sha256": "324dafcd264549123cfce45e294e014e2f0c63b10204706928bf2cb75b6cf412"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/13/reuse2.txt",
+    "dest": "ru_13_reuse2.txt",
+    "sha256": "49f76feef6c88e208a6a3046ac4b5a3fdd9f29e6d6b3eb9417e103b26c5c549f"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/15/original15/ФотоТемное/1.jpg",
+    "dest": "ru_15_original15_dark.jpg",
+    "sha256": "5d99f46320d5fede422ac06ab70f2da7e90fd402ce57a5c4875a9ed6a7c1c928"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/15/original15/Сканы/1.png",
+    "dest": "ru_15_original15_scan.png",
+    "sha256": "f6f0930248b1e0a36ca2684f82cc25e57f408f316699f083c79a37ff2a563cd3"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/15/original15/ФотоСветлое/1.jpg",
+    "dest": "ru_15_original15_bright.jpg",
+    "sha256": "3233e3b697d46bc082d6d66b2717a7a9cc88f8da2f9ab24e441ecebfe09a7855"
+  },
+  {
+    "archive": "ru",
+    "key": "hw_dataset/15/original15.txt",
+    "dest": "ru_15_original15.txt",
+    "sha256": "115c22e0507419f49d31dfafee0d1926a753cab3c7633a5100c6a6f0616ce9fe"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_AF_022.jpg",
+    "dest": "eng_AF_022.jpg",
+    "sha256": "c5679bd8f20f3a32b59a9b31bdb6d3706c3a4b16b3be812e50fe7ce0af79204b"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_AF_022.json",
+    "dest": "eng_AF_022.json",
+    "sha256": "bd19fa48a0d20d31eef78cd19c5affd5ddd3dc9fb877a0e0568aa3ccb629e262"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_AF_095.jpg",
+    "dest": "eng_AF_095.jpg",
+    "sha256": "0537eb8b71b98db7f7e3ff550f789fda4cea4845df48c85d2a2c074fede48b7c"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_AF_095.json",
+    "dest": "eng_AF_095.json",
+    "sha256": "92586f8707e1fd0a78c61edd59405d00cb5d03a8174b1ff89648631f41b40dc5"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_AF_126.jpg",
+    "dest": "eng_AF_126.jpg",
+    "sha256": "c1e8c2829e7b00c7d84d7b887b8ad2d905777118e75cb3421241a0deacd409fd"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_AF_126.json",
+    "dest": "eng_AF_126.json",
+    "sha256": "42c201ecc4e68dcd9ae07a2339789ab0a1070d2ace35b9a0b5b8927f2136c03c"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_AS_054.jpg",
+    "dest": "eng_AS_054.jpg",
+    "sha256": "34d1ad130b2719a0bcf6d55c917c084a6ef63711d751dccda2563d713d50b128"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_AS_054.json",
+    "dest": "eng_AS_054.json",
+    "sha256": "90e086ad16e940ba9f1fbf144e16eac17bc4587ca0a2e9be57f9d21b1a781f1a"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_AS_059.jpg",
+    "dest": "eng_AS_059.jpg",
+    "sha256": "9343e837eb8486bf8d188679a1fa63b408362cf94c09e0ae0302c55dc6c4faa8"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_AS_059.json",
+    "dest": "eng_AS_059.json",
+    "sha256": "d21383d06f74b75f61064974767ba86bde1df6ab7f2e70ad5fc7eaf496764b79"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_AS_063.jpg",
+    "dest": "eng_AS_063.jpg",
+    "sha256": "745af302745ff5609e5f3fde96811bdbdde34e82cb4a9bfbcd37955d10fb23a7"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_AS_063.json",
+    "dest": "eng_AS_063.json",
+    "sha256": "65a5390372456e106876cfea6187c692ca0e26db327b73a69e9d193dccc7935b"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_EU_036.jpg",
+    "dest": "eng_EU_036.jpg",
+    "sha256": "53dc83a9d38668022424e7aef478dab958961388507596e2af6222894329d562"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_EU_036.json",
+    "dest": "eng_EU_036.json",
+    "sha256": "1df2939e15ae526d83ac32be16ec562c7f726254d58e62ccba561120116d6217"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_EU_229.jpg",
+    "dest": "eng_EU_229.jpg",
+    "sha256": "754e7e65659f196dfbda935db2e76669882b40339cf50a0e6c141ca4b5bda921"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_EU_229.json",
+    "dest": "eng_EU_229.json",
+    "sha256": "c70e611be95868c4e2544b53cbe5d26c829069876970b45aaadc3c539bb7b632"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_NA_030.jpg",
+    "dest": "eng_NA_030.jpg",
+    "sha256": "c369ed2bd8704468db61c3d4deb440ab6c68236751719e0b93c4bef1f39c5c27"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_NA_030.json",
+    "dest": "eng_NA_030.json",
+    "sha256": "33c75f7edf8c32215eb85e596d0cf18b5353638fbd07b58a6a9c3344d93e7326"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_NA_052.jpg",
+    "dest": "eng_NA_052.jpg",
+    "sha256": "ef3a9b6cfdba15d36e1759dfdeebfd96d549f91065b564610cdbe551ba9cca8a"
+  },
+  {
+    "archive": "en",
+    "key": "test/eng_NA_052.json",
+    "dest": "eng_NA_052.json",
+    "sha256": "76dd532fcc6a02879df90665aa4d86e3042329f2406bc84442b38284fea2bb9f"
+  }
+]

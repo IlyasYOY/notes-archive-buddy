@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'sha256-{{HASH}}'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>Notes Archive Buddy · Что прочитали модели</title>
+<style>
+*{box-sizing:border-box}
+:root{--paper:#fffefa;--ink:#1a382f;--pine:#184f3e;--muted:#5b6c62;--line:#d8dfd3;--faint:#e8eee5;--tan:#f9ebd8;--brown:#804318}
+body{margin:0;background:#f5f5ef;color:var(--ink);font:15px/1.48 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+main{width:min(1510px,94vw);margin:0 auto;padding:21px 0 42px}
+header,.row,.tools,.switch,.pages,.methods,.credits,.stats,.tags{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+header,.row,.tools,.credits{justify-content:space-between}
+header{padding-bottom:16px;border-bottom:1px solid var(--line)}
+.logo,h1{font-family:Georgia,"Times New Roman",serif;letter-spacing:-.035em;line-height:1.12}
+.logo{font-size:27px;font-weight:bold}
+.kicker{padding-left:12px;color:var(--muted);font-size:.87rem;font-weight:450}
+h1{font-size:clamp(30px,3.45vw,48px);font-weight:normal;margin:21px 0 10px}
+p{margin:0 0 12px;color:var(--muted);max-width:920px}
+a{color:var(--pine);text-underline-offset:3px}
+button,select,.file{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:9px 14px;color:var(--ink);font:inherit;font-weight:500;min-height:40px;cursor:pointer;max-width:100%}
+.file{display:inline-flex;align-items:center;text-decoration:none}
+button:disabled{cursor:default;opacity:.42}
+button:not(:disabled):hover,select:hover,.file:hover{border-color:#4e7b65}
+button[aria-pressed="true"],.file.primary{background:var(--pine);color:white;border-color:var(--pine)}
+:focus-visible{outline:3px solid #bd842c;outline-offset:3px}
+#previous,#next{min-width:42px;font-size:19px;line-height:1;padding:7px}
+#page{font-weight:600}
+:is(#details,#fragments){background:#e8eee5;border:1px solid var(--line);border-radius:12px;margin:15px 0;overflow:hidden}
+summary{cursor:pointer;font-weight:550;color:#264937;padding:12px 16px}
+:is(#details,#fragments) p{padding:0 16px 12px;margin:0}
+.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;background:var(--paper);white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+td,th{padding:10px 14px;border-top:1px solid var(--line);font-weight:400}
+thead th{font-size:13px;color:var(--muted)}
+td:first-child,th:first-child{text-align:left;font-weight:550}
+#matrix td:nth-child(2),#matrix th:nth-child(2){text-align:left}
+#matrix td{padding:5px 9px}
+#matrix button{min-height:30px;min-width:46px;padding:3px 8px;border-radius:6px}
+#matrix button span{display:inline-block;width:1.2em;text-align:center;color:#8a9289}
+#matrix button span.yes{color:#0c6744;font-weight:700}
+#matrix button:hover{background:#e2eee2}
+#matrix tr:hover{background:#f6f8f4}
+#matrix .tag{font-weight:500}
+mark{background:#ffe389;color:#22321c;padding:0;border-radius:2px}
+#rows td:nth-child(2){font-weight:600;color:var(--pine)}
+.switch,.pages,.methods,.stats,.tags{gap:6px}
+.methods{margin:10px 0 14px}
+.methods button,.switch button{font-size:14px;padding:8px 13px}
+.switch button{border-radius:9px}
+#count,.caption,.meta,.credits,figcaption{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+#count{margin-left:5px}
+#stage{display:grid;grid-template-columns:minmax(0, .99fr) minmax(0,1.01fr);gap:15px;align-items:start}
+figure,.result{min-width:0;margin:0;background:var(--paper);border-radius:14px;border:1px solid var(--line);padding:16px}
+figure{position:sticky;top:8px;padding:10px}
+figcaption{padding:6px 4px 0}
+.canvas{display:block;background:#edeee7;border-radius:8px;overflow:auto;cursor:zoom-in;width:100%;height:clamp(400px,67vh,1000px);border:none;padding:0}
+.canvas img{display:block;object-fit:contain;width:100%;height:100%}
+.canvas.zoomed{cursor:zoom-out}
+.canvas.zoomed img{width:auto;height:auto;max-width:none;object-fit:unset}
+.result{overflow-wrap:anywhere}
+.result+.result{margin-top:12px}
+.result header{border:0;padding-bottom:3px}
+h2{font-size:18px;font-weight:600;line-height:1.22;margin:3px 0}
+h3{font-size:17px;margin:0 0 10px}
+.meta{margin:0 0 9px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;tab-size:3;font:15.5px/1.62 ui-monospace,"SFMono-Regular",Menlo,monospace;border-top:1px solid var(--line);padding:14px 0 0;margin:12px 0 0;color:#1e322b;max-height:62vh;overflow:auto}
+.result button{font-size:13px;min-height:32px;padding:5px 10px}
+.tags span{font-size:13px;border-radius:5px;padding:3px 7px;max-width:100%}
+.ok{background:#e2f1e4;color:#1d5b32}
+.no,.warn{color:var(--brown);background:var(--tan)}
+#stage.review{grid-template-columns:minmax(0,1fr) repeat(2,minmax(0,1.06fr))}
+#stage.review .result pre{max-height:56vh}
+#rows .visual td{background:#f0f6ec;font-weight:600}
+.guess{background:var(--tan);color:#713b0f;border-radius:3px}
+s{opacity:.78}
+.guess.active{outline:2px solid #bb721b;outline-offset:2px;background:#fee2af}
+.result .jump{color:var(--brown);margin-bottom:8px}
+#onlyNew{font-size:14px;margin:0 16px 12px;min-height:32px;padding:6px 10px}
+#visualNote{padding:0 16px 12px;max-width:1150px}
+#controls{scroll-margin-top:10px}
+.warn{border-radius:8px;padding:8px 12px;font-size:14px;margin:10px 0}
+.note{color:var(--muted);font-size:14px;margin:3px 0 12px}
+.source{min-width:0}
+.source figure{position:static;margin-bottom:10px}
+.source .canvas{height:clamp(230px,40vh,580px)}
+.credits{padding:20px 0 0;justify-content:flex-start;gap:15px}
+.credits a{max-width:100%;overflow-wrap:anywhere}
+#notice{max-width:100%;margin:6px 0 12px}
+[hidden]{display:none!important}
+@media(min-width:851px) and (max-width:1199px){
+ #stage.review{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #stage.review figure{grid-row:1 / 3}
+}
+@media(max-width:850px){
+ main{width:min(94vw,680px);padding-top:14px}
+ #stage,#stage.review{grid-template-columns:minmax(0,1fr)}
+ figure{position:static}
+ .canvas{height:54vh}
+ .tools,.switch{width:100%}
+ .methods button,.switch button{font-size:13px;padding:8px 10px}
+ .pages{display:grid;grid-template-columns:auto minmax(0,1fr) auto;width:100%}
+ #count{display:none}
+ pre{font-size:14px;max-height:63vh}
+ h1{margin:16px 0 8px}.result{padding:13px}
+}
+@media(max-width:410px){
+ button,select,.file{font-size:13px;padding:8px}
+ .kicker{display:block;padding:6px 0 0}
+ .methods button,.switch button{padding:6px 8px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><span class="logo">Notes Archive Buddy</span><span class="kicker">Личная сверка · на этом устройстве</span></div>
+<div class="row"><a id="other" href="../separate/index.html" hidden>Лист с контактами</a><a class="file" href="texts/all.txt">Локальные модели · TXT ↗</a><a class="file primary" id="codexText" hidden href="texts/codex.txt">Текст Codex · TXT ↗</a></div>
+</header>
+<h1 id="heading">Что прочитали модели</h1>
+<p id="intro">Здесь сохранён вывод каждого движка с исходными ошибками и переносами строк. Нажми на фото, чтобы рассмотреть буквы.</p>
+<details id="details" hidden>
+<summary id="detailsTitle">Результаты на совпадающих страницах</summary>
+<p id="visualNote" hidden></p>
+<p>Сначала указан результат с телефона, затем с веб-камеры. Проверка ищет выбранные фрагменты на соответствующей странице без учёта регистра, пробелов и пунктуации. Короткие метки могут совпасть случайно. Полной транскрипции для расчёта ошибки по символам нет.</p>
+<div class="scroll" tabindex="0">
+<table><thead><tr><th scope="col">Движок</th><th>Телефон</th><th>Веб-камера</th><th>Без оглавления</th><th>С кириллицей, от 4 знаков</th><th>Медиана на фото, с</th></tr></thead><tbody id="rows"></tbody></table>
+</div>
+</details>
+<details id="fragments" hidden>
+<summary id="fragmentTitle">Кто нашёл фрагмент</summary>
+<p>У локальных моделей первый знак относится к телефону, второй к веб-камере. <span id="matrixNote" hidden>У Codex один знак, только для телефона. Нажми на него, чтобы сравнить фрагмент с выбранной локальной моделью. </span>Галочка означает совпадение, прочерк — пропуск. Нажатие на ячейку подсветит первое совпадение. В колонке «Фрагмент» записана ручная разметка.</p>
+<button type="button" id="onlyNew" aria-pressed="false" hidden></button>
+<div class="scroll" tabindex="0"><table id="matrix"><thead id="matrixHead"></thead><tbody id="matrixRows"></tbody></table></div>
+</details>
+<div class="tools" id="controls">
+<div class="pages">
+<button id="previous" aria-label="Предыдущая страница">←</button>
+<select id="page" aria-label="Страница"></select>
+<button id="next" aria-label="Следующая страница">→</button>
+<span id="count"></span>
+</div>
+<div class="switch" id="sources" role="group" aria-label="Режим сравнения"></div>
+</div>
+<nav class="methods" id="methods" aria-label="Модели"></nav>
+<div id="notice" class="note" aria-live="polite"></div>
+<div id="stage"></div>
+<footer class="credits" id="downloads"><span>TXT по моделям для HEIC</span></footer>
+<noscript>Открой ссылку «Локальные модели · TXT», чтобы прочитать результаты без JavaScript.</noscript>
+</main>
+<script type="application/json" id="data">{{DATA}}</script>
+<script>{{SCRIPT}}</script>
+</body>
+</html>

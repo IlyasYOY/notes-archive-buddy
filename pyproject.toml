@@ -1,0 +1,30 @@
+[project]
+name = "margin-poc"
+version = "0.1.0"
+description = "Notes Archive Buddy · local webcam and optical recognition experiments"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "numpy>=2.2,<3",
+  "opencv-python-headless>=4.11,<5",
+  "pillow>=11,<13",
+  "rapidfuzz>=3.10,<4",
+  "pyyaml>=6.0.2,<7",
+  "onnxruntime>=1.21,<2",
+]
+
+[dependency-groups]
+vl = [
+  "transformers>=5.3,<6",
+  "torch>=2.7,<3",
+  "torchvision>=0.22,<1",
+  "sentencepiece>=0.2,<1",
+]
+dev = ["pytest>=8.3,<10", "ruff>=0.11,<1"]
+browser = ["playwright>=1.52,<2"]
+
+[tool.ruff]
+line-length = 100
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
+[tool.pytest.ini_options]
+testpaths = ["tests"]
