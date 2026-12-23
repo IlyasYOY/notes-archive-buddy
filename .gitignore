@@ -40,3 +40,10 @@ __pycache__/
 *.log
 .notebooks.json
 .readings/
+/mobile/node_modules/
+**/.gradle/
+**/build/
+**/local.properties
+*.keystore
+*.jks
+*.apk

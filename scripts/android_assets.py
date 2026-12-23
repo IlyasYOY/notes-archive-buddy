@@ -1,0 +1,41 @@
+"""Local Android build assets. Never read sessions or personal photos."""
+
+import sys
+
+from margin.files import ROOT, VAR, verified_model
+
+
+def main():
+    app = ROOT / "mobile/android/app"
+    if "--fixture" in sys.argv:
+        import cv2 as cv
+        import numpy as np
+
+        from margin.fixtures import paper, scene
+
+        spread = scene(paper(0)[0], paper(1)[0], size=(1200, 1600))
+        folder = app / "src/androidTest/assets"
+        folder.mkdir(parents=True, exist_ok=True)
+        assert cv.imwrite(str(folder / "spread.jpg"), spread)
+        for i in range(1, 5):
+            pair = [paper(2 * i)[0], paper(2 * i + 1)[0]]
+            if i == 2:
+                pair[1][:] = 238
+            frame = scene(*pair, size=(1200, 1600))
+            if i == 3:
+                frame = cv.rotate(frame, cv.ROTATE_180)
+            assert cv.imwrite(str(folder / f"spread{i}.jpg"), frame)
+        # API 36 imagefile sensor displays the left part of the portrait input.
+        sensor = np.full_like(spread, (48, 69, 79))
+        sensor[440:1160, 60:600] = cv.resize(spread, (540, 720), interpolation=cv.INTER_AREA)
+        VAR.mkdir(parents=True, exist_ok=True)
+        assert cv.imwrite(str(VAR / "camera.jpg"), sensor)
+    else:
+        model = verified_model("orientation") / "inference.onnx"
+        folder = app / "build/generated/assets"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "orientation.onnx").write_bytes(model.read_bytes())
+
+
+if __name__ == "__main__":
+    main()

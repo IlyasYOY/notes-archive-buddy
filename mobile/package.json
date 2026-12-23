@@ -1,0 +1,26 @@
+{
+  "name": "notes-archive-buddy",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "bundle": "react-native bundle --platform android --dev false --entry-file index.js --bundle-output android/app/build/generated/assets/index.android.bundle --max-workers 2"
+  },
+  "dependencies": {
+    "react": "19.1.0",
+    "react-native": "0.81.5"
+  },
+  "devDependencies": {
+    "@react-native-community/cli": "20.0.2",
+    "@react-native-community/cli-platform-android": "20.0.2",
+    "@react-native/babel-preset": "0.81.5",
+    "@react-native/metro-config": "0.81.5",
+    "@types/node": "22.18.0",
+    "@types/react": "19.1.10",
+    "prettier": "3.6.2",
+    "prettier-plugin-java": "2.7.5",
+    "tsx": "4.20.5",
+    "typescript": "5.9.2"
+  }
+}

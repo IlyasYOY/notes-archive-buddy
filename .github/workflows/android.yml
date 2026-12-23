@@ -1,0 +1,81 @@
+name: Android
+on:
+  pull_request:
+    paths: &inputs
+      - 'mobile/**'
+      - 'scripts/android_*.py'
+      - 'models.lock.json'
+      - '.github/workflows/android.yml'
+  push:
+    branches: [main]
+    paths: *inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: astral-sh/setup-uv@v6
+      - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - run: make android-setup android-check android-assets
+      - working-directory: mobile/android
+        run: ./gradlew assembleDebug
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.NAB_RELEASE_ENABLED == 'true'
+        working-directory: mobile/android
+        env:
+          NAB_BUILD: ${{ github.run_number }}
+        run: ./gradlew -Pphone assembleRelease
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.NAB_RELEASE_ENABLED == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned
+          path: mobile/android/app/build/outputs/apk/release/*unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.NAB_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: android-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned
+      - name: Sign and verify
+        env:
+          KEYSTORE: ${{ secrets.NAB_STORE_BASE64 }}
+          ALIAS: ${{ secrets.NAB_ALIAS }}
+          STORE_PASS: ${{ secrets.NAB_PASSWORD }}
+          KEY_PASS: ${{ secrets.NAB_KEY_PASSWORD }}
+        run: |
+          set -eu
+          umask 077
+          tool="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          store="$RUNNER_TEMP/notes.jks"
+          trap 'rm -f "$store"' EXIT
+          printf %s "$KEYSTORE" | base64 --decode > "$store"
+          "$tool" sign --ks "$store" --ks-key-alias "$ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out NotesArchiveBuddy.apk app-release-unsigned.apk
+          "$tool" verify --print-certs NotesArchiveBuddy.apk > certificate.txt
+          grep -Fqx 'Signer #1 certificate SHA-256 digest: 900882a94ced2cecc4457fddafae2baf739e3f31cf3af70f52c8f286e42ebd0c' certificate.txt
+          sha256sum NotesArchiveBuddy.apk > SHA256SUMS
+      - name: Publish private release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "android-0.1.$GITHUB_RUN_NUMBER" --target "$GITHUB_SHA" --generate-notes NotesArchiveBuddy.apk SHA256SUMS certificate.txt

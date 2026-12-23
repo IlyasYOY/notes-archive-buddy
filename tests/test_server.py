@@ -50,7 +50,7 @@ def test_invalid_input_and_camera_release(tmp_path):
     state = Studio(tmp_path)
     state.handle("/api/reserve", "one", {}, b"")
     state.handle("/api/start", "one", {}, b"{}")
-    for url, data in (("/api/not-implemented", b"{}"), ("/api/clip", b"invalid")):
+    for url, data in (("/api/not-implemented", b"{}"), ("/api/clip", b"0000ftyp")):
         with pytest.raises(ValueError):
             state.handle(url, "one", {}, data)
     state.end()

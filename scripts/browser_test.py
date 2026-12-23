@@ -172,12 +172,9 @@ def main(handwriting=False, native_rate=False):
             page.evaluate(
                 "window.testTrack = document.querySelector('video').srcObject.getVideoTracks()[0]"
             )
-            page.locator("#clip").click()
+            expect(page.locator("#clip")).to_have_count(0)
             expect(page.locator("#nPages")).to_have_text("10", timeout=40_000)
             expect(page.locator(".shot")).to_have_count(10)
-            if page.locator("#clip.active").count():
-                page.locator("#clip").click()
-            expect(page.locator("#message")).to_contain_text("Ролик сохранён", timeout=15_000)
             page.screenshot(path=out / "series.png")
             page.locator("#finish").click()
             expect(page.locator("#lead")).to_have_text("Сканирование завершено")
@@ -211,9 +208,8 @@ def main(handwriting=False, native_rate=False):
             folder = recordings / sid
             stored = load(folder / "session.json")
             assert stored["closed"] and stored["pages"] == 10 and len(stored["items"]) == 5
-            assert stored["clips"] == 1
-            clip = folder / stored["recordings"][0]
-            assert stored["clipSettings"][clip.name] == {"mode": "auto", "rotation": 0}
+            assert stored["clips"] == 0 and not stored["recordings"]
+            clip = source
             assert len(set(item["sha256"] for item in stored["items"])) == 5
             page.locator(".shot").first.click()
             expect(page.locator("#large")).to_have_attribute("src", re.compile("^blob:"))

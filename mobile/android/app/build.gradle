@@ -1,0 +1,72 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'app.notesbuddy'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'app.notesbuddy'
+        minSdk 29
+        targetSdk 36
+        versionCode Integer.parseInt(System.getenv('NAB_BUILD') ?: '1')
+        versionName "0.1.${versionCode}"
+        ndk {
+            abiFilters 'arm64-v8a'
+            if (!project.hasProperty('phone')) abiFilters 'x86_64'
+        }
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    signingConfigs {
+        production {
+            if (System.getenv('NAB_STORE')) {
+                storeFile file(System.getenv('NAB_STORE'))
+                storePassword System.getenv('NAB_PASSWORD')
+                keyAlias System.getenv('NAB_ALIAS')
+                keyPassword System.getenv('NAB_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix (project.hasProperty('uiTest') ? '.uitest' : '.preview') }
+        release {
+            if (System.getenv('NAB_STORE')) signingConfig signingConfigs.production
+        }
+        preview {
+            initWith release
+            applicationIdSuffix '.preview'
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+        }
+    }
+    sourceSets.main.assets.srcDir 'build/generated/assets'
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    packaging {
+        jniLibs {
+            pickFirsts += ['**/libc++_shared.so']
+            useLegacyPackaging true
+        }
+    }
+}
+dependencies {
+    implementation 'com.facebook.react:react-android:0.81.5'
+    implementation 'com.facebook.react:hermes-android:0.81.5'
+    implementation 'androidx.appcompat:appcompat:1.7.1'
+    implementation 'androidx.exifinterface:exifinterface:1.4.1'
+    implementation 'androidx.camera:camera-camera2:1.4.2'
+    implementation 'androidx.camera:camera-lifecycle:1.4.2'
+    implementation 'androidx.camera:camera-view:1.4.2'
+    implementation 'org.opencv:opencv:4.12.0'
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test.uiautomator:uiautomator:2.3.0'
+}
+tasks.named('preBuild') {
+    doFirst {
+        ['orientation.onnx', 'index.android.bundle'].each { name ->
+            if (!file("build/generated/assets/$name").isFile()) throw new GradleException("Run make android-assets first")
+        }
+    }
+}

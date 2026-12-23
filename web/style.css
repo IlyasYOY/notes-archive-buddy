@@ -63,7 +63,6 @@ code { font-size: 12px }
 #finish:hover { background: #1c2f26 }
 #message { padding: 12px 20px; border-top: 1px solid #dce0d7; color: var(--green); font-size: 14px; background: #f1f6ee }
 #message.warn { color: #794218; background: #fff4e5 }
-#clip.active { color: #a43b2c; background: #ffebe5 }
 #items { max-height: clamp(290px,37vw,510px); overflow-y: auto }
 .shot { display: flex; padding: 12px 0; width: 100%; gap: 13px; justify-content: flex-start; text-align: left; border: none; border-bottom: 1px solid #eaece5; border-radius: 0 }
 .shot img { width: 82px; height: 62px; border-radius: 6px; border: 1px solid #dee2d7; object-fit: contain; background: #f6f5ee }

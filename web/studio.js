@@ -19,7 +19,7 @@ const errors = {
 };
 let stream = null, running = false, busy = false;
 let watchdog, lastFrame = 0;
-let activeId, timer, nextVideoFrame, pending, recording, recordTimer, recordDone;
+let activeId, timer, nextVideoFrame, pending;
 let selected = "", savedCount = 0, failures = 0;
 let previewURL = null, imageVersion = 0, currentView = null;
 
@@ -30,7 +30,7 @@ async function api(command, payload = {}, headers = {}, keepalive = false) {
     headers:{"X-Margin":key, "X-Client":client, ...headers},
     signal: keepalive ? undefined : AbortSignal.timeout(command === "model/confirm" ? 190000 :
       ["settings","key-status"].includes(command) ? 65000 : command === "read" ? 125000 : ["photo","prepare","layout","preview-layout","previous"].includes(command) ? 55000 :
-      command === "clip" ? 30000 : 12000),
+      12000),
   });
   if (!response.ok) {
     let msg;
@@ -68,12 +68,11 @@ async function devices() {
 }
 
 function controls() {
-  $("clip").disabled = !window.MediaRecorder || Boolean(recordDone && !recording);
   $("stage").classList.toggle("active",running);
   $("start").disabled = busy;
   $("openPhoto").disabled=busy || running;
   $("start").querySelector("span").textContent = busy ? "Подключаю…" : "Включить камеру";
-  $("source").disabled = busy || Boolean(recording);
+  $("source").disabled = busy;
   $("tools").hidden = $("feed").hidden = $("live").hidden = $("hint").hidden = !running;
   $("rest").hidden = running;
   if (!running) $("progress").hidden = true;
@@ -161,7 +160,6 @@ async function start() {
 async function finish(problem = "") {
   if (!running || busy) return;
   busy = true;
-  const waitClip = recording ? stopClip() : recordDone;
   release();
   controls();
   try {
@@ -169,7 +167,6 @@ async function finish(problem = "") {
     encoder?.terminate();
     encoder=null;
     canvas.width=canvas.height=1;
-    await waitClip;
     const summary = await api("end");
     $("lead").textContent = "Сканирование завершено";
     $("sub").textContent = summary.pages ? "Добавлено в стопку · "+summary.pages : "Камера выключена";
@@ -369,56 +366,8 @@ async function inspect(shot,session,side="",access=null) {
   $("views").lastElementChild.click();
 }
 
-function startClip() {
-  if (!running || recording || recordDone) return;
-  try {
-    const mimeType=["video/mp4;codecs=avc1.42E028","video/mp4","video/webm;codecs=vp8"].find(x=>MediaRecorder.isTypeSupported(x));
-    if (!mimeType) throw new Error("Браузер не поддерживает запись WebM или MP4.");
-    const recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:8000000});
-    const clipSettings={"X-Mode":mode,"X-Rotation":String(rotation)};
-    const chunks=[];
-    let elapsed=0;
-    recorder.ondataavailable=e=>{if (e.data.size) chunks.push(e.data);};
-    recorder.start(1000);
-    recordDone=new Promise(resolve=>{
-      recorder.onstop=async()=>{
-        clearInterval(recordTimer);
-        recording=null;
-        $("clip").classList.remove("active");
-        $("clip").querySelector("span").textContent="Видео";
-        try {
-          const file=new Blob(chunks,{type:mimeType});
-          if (file.size===0 || file.size>48*1024*1024) throw new Error("Не удалось сохранить ролик. Попробуй более короткую запись.");
-          const r=await api("clip",file,clipSettings);
-          message("Ролик сохранён · "+r.clips);
-        } catch(error) {
-          message(readable(error),true);
-        } finally {
-          recordDone=null;
-          controls();
-          resolve();
-        }
-      };
-    });
-    recording=recorder;
-    $("clip").classList.add("active");
-    $("clip").querySelector("span").textContent="Стоп · 0 с";
-    recordTimer=setInterval(()=>{
-      $("clip").querySelector("span").textContent="Стоп · "+(++elapsed)+" с";
-      if (elapsed>=20) stopClip();
-    },1000);
-    controls();
-  } catch(error) {message(readable(error),true);}
-}
-
-function stopClip() {
-  if (recording?.state==="recording") recording.stop();
-  return recordDone;
-}
-
 $("start").onclick=start;
 $("finish").onclick=()=>finish();
-$("clip").onclick=()=>recording?stopClip():startClip();
 $("source").onchange=async()=>{
   selected=$("source").value;
   if (running) await finish("Источник изменён. Нажми «Включить камеру», чтобы продолжить.");

@@ -30,7 +30,6 @@ from .vision import clockwise, decode_camera, dimensions, page_layout
 
 STATIC = ROOT / "web"
 MIB = 1024 * 1024
-MAX_CLIP = 48 * MIB
 ID = re.compile(r"[a-zA-Z0-9-]{12,64}\Z")
 
 
@@ -303,28 +302,6 @@ class Studio:
                 if shot := result["item"]:
                     thumbnails(result, self.current.path / shot["id"])
                 return result
-            if path == "/api/clip":
-                if data.startswith(b"\x1aE\xdf\xa3"):
-                    extension = "webm"
-                elif data[4:8] == b"ftyp":
-                    extension = "mp4"
-                else:
-                    raise ValueError("Браузер записал неизвестный формат видео")
-                angle = int(headers.get("X-Rotation", "0"))
-                mode = headers.get("X-Mode", "auto")
-                if angle not in (0, 90, 180, 270) or mode not in (
-                    "auto",
-                    "cover",
-                    "single",
-                    "spread",
-                ):
-                    raise ValueError("Проверь настройки ролика")
-                filename = f"clip-{len(self.current.clips) + 1:02d}.{extension}"
-                atomic_write(self.current.path / filename, data)
-                self.current.clips.append(filename)
-                self.current.clip_settings[filename] = {"rotation": angle, "mode": mode}
-                self.current.checkpoint()
-                return self.current.summary()
             raise ValueError("Неизвестная команда")
 
     def image(self, client, obj, *, page_only=False):
@@ -492,7 +469,6 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/trash": 2 * MIB,
                 "/api/pages": 2 * MIB,
                 "/api/settings": 64 * 1024,
-                "/api/clip": MAX_CLIP,
                 "/api/frame": 12 * MIB,
                 "/api/photo": 32 * MIB,
             }.get(self.path, 4096)

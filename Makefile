@@ -196,3 +196,30 @@ score:
 
 report:
 	$(PY) -m margin.report
+
+.PHONY: android-setup android-assets android-check android-apk android-release android-fixture android-test
+android-setup:
+	uv sync --locked --inexact
+	$(MAKE) models-orientation
+	cd mobile && npm ci --no-audit --no-fund
+
+android-assets:
+	$(PY) -m scripts.android_assets
+	cd mobile && npm run bundle
+
+android-check:
+	cd mobile && npm run typecheck && npm test
+
+android-apk: android-assets
+	cd mobile/android && ./gradlew -Pphone assemblePreview
+
+android-release: android-assets
+	@test -n "$$NAB_STORE" && test -n "$$NAB_BUILD"
+	cd mobile/android && ./gradlew assembleRelease
+
+android-fixture:
+	$(PY) -m scripts.android_assets --fixture
+
+android-test: android-assets android-fixture
+	cd mobile/android && ./gradlew -PuiTest assembleDebug assembleDebugAndroidTest
+	$(PY) -m scripts.android_test
