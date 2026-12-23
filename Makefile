@@ -223,3 +223,11 @@ android-fixture:
 android-test: android-assets android-fixture
 	cd mobile/android && ./gradlew -PuiTest assembleDebug assembleDebugAndroidTest
 	$(PY) -m scripts.android_test
+
+.PHONY: mac-app mac-sign
+MAC_VERSION ?= 0.1.1
+mac-app: vision .build/keychain models-orientation
+	MAC_VERSION="$(MAC_VERSION)" bash scripts/mac-build.sh
+
+mac-sign:
+	bash scripts/mac-sign.sh

@@ -8,6 +8,20 @@
 
 [Записать идею или ошибку](https://github.com/IlyasYOY/notes-archive-buddy/issues/new) · [Все задачи](https://github.com/IlyasYOY/notes-archive-buddy/issues) · [Как работает приложение](docs/PRODUCT.md) · [Что проверено](docs/STATUS.md)
 
+## Установить на Mac с Apple Silicon
+
+Нужны Homebrew, доступ к приватному репозиторию по SSH и авторизованный `gh`. Подключи tap один раз и установи Cask.
+
+```sh
+brew tap ilyasyoy/notes-archive-buddy git@github.com:IlyasYOY/notes-archive-buddy.git
+brew nab-install
+open -a "Notes Archive Buddy"
+```
+
+Для обновления закрой приложение через **NAB → Завершить**, выполни `brew update` и `brew nab-install`. Команда скачивает приватный ZIP через gh в кеш Homebrew. Cask проверяет SHA-256 при установке. Удаление приложения через `brew uninstall --cask notes-archive-buddy` оставляет архив на диске.
+
+Сборка подписана локальным сертификатом проекта без нотариального заверения Apple. При первом открытии macOS может запросить [дополнительное подтверждение](https://support.apple.com/ru-ru/guide/mac-help/mh40616/mac). Программа открывает интерфейс в браузере. Меню **NAB** позволяет открыть его снова. Данные установленной версии лежат в `~/Library/Application Support/Notes Archive Buddy/var/`. Каталог `var/` из исходников остаётся отдельным, автоматического переноса нет.
+
 ## Быстрый старт
 
 Для первого запуска нужны macOS, uv, Make и Swift. Подробности в [инструкции по установке](#установка-с-нуля).

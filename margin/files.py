@@ -5,13 +5,18 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
 import tempfile
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-VAR = ROOT / "var"
-MODELS = VAR / "models"
+if getattr(sys, "frozen", False):
+    VAR = Path.home() / "Library" / "Application Support" / "Notes Archive Buddy" / "var"
+    MODELS = ROOT / "models"
+else:
+    VAR = ROOT / "var"
+    MODELS = VAR / "models"
 LOCK = json.loads((ROOT / "models.lock.json").read_text())
 
 
