@@ -15,8 +15,8 @@
 
 | Часть приложения | Файлы |
 |---|---|
-| Полка, страницы, настройки | `web/index.html`, `web/library.js`, `web/shelf.css` |
-| Захват и импорт | `web/studio.js`, `web/photos.js`, `margin/capture.py`, `margin/photos.py` |
+| Тетради, стопка, настройки | `web/index.html`, `web/library.js`, `web/shelf.css` |
+| Сканирование и импорт | `web/studio.js`, `web/photos.js`, `margin/capture.py`, `margin/photos.py` |
 | Геометрия и качество сканов | `margin/vision.py`, `margin/orientation.py`, `margin/edges.py` |
 | Локальный HTTP-сервер и библиотека | `margin/server.py`, `margin/library.py`, `margin/files.py` |
 | Распознавание и ключ | `web/model.js`, `margin/remote.py`, `margin/keychain.py`, `native/Keychain.swift` |

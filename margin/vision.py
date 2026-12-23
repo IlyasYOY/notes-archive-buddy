@@ -154,6 +154,32 @@ def split(color, mode):
     return {mode: color}
 
 
+def deskew(page):
+    """Undo a small, consistent tilt of ruled lines without cropping the corners."""
+    small = fit(page, 1000)
+    gray = cv.cvtColor(small, cv.COLOR_BGR2GRAY)
+    h, w = gray.shape
+    edges = cv.Canny(gray, 18, 55)
+    edges[: h // 20] = edges[-h // 20 :] = 0
+    lines = cv.HoughLinesP(edges, 1, np.pi / 720, 40, minLineLength=w * 0.26, maxLineGap=w * 0.025)
+    if lines is None:
+        return page
+    segments = lines.reshape(-1, 4)
+    dx, dy = (segments[:, 2:] - segments[:, :2]).T
+    angles = np.degrees(np.arctan2(dy, dx))
+    angles = angles[np.abs(angles) <= 8]
+    if len(angles) < 4:
+        return page
+    angle = float(np.median(angles))
+    if abs(angle) < 0.35 or np.mean(np.abs(angles - angle) < 0.7) < 0.7:
+        return page
+    h, w = page.shape[:2]
+    matrix = cv.getRotationMatrix2D((w / 2, h / 2), angle, 1)
+    width, height = np.ceil(np.abs(matrix[:, :2]) @ [w, h]).astype(int)
+    matrix[:, 2] += [(width - w) / 2, (height - h) / 2]
+    return cv.warpAffine(page, matrix, (width, height), borderValue=(248, 248, 248))
+
+
 def archive_scan(page):
     """Lift broad shadows while keeping coloured ink and a little of the paper tint."""
     gray = cv.cvtColor(page, cv.COLOR_BGR2GRAY)
@@ -267,9 +293,30 @@ class Analysis:
         return (self.quad / [frame.shape[1], frame.shape[0]]).round(5).tolist()
 
 
+def sharp_dark_sheet(frame, quad, sheet):
+    """On a plain dark cover, measure focus at the physical edges."""
+    h, w = sheet.shape[:2]
+    if not 0.56 <= w / h <= 0.86:
+        return False
+    gray = cv.cvtColor(sheet, cv.COLOR_BGR2GRAY)
+    median = float(np.median(gray))
+    if not 24 <= median < 95 or np.mean(cv.absdiff(gray, median) <= 16) < 0.72:
+        return False
+    small = fit(frame, 960)
+    quad = quad * np.float32([small.shape[1] / frame.shape[1], small.shape[0] / frame.shape[0]])
+    if contrasting_sides(small, quad) < 4:
+        return False
+    gray = cv.cvtColor(small, cv.COLOR_BGR2GRAY)
+    band = np.zeros_like(gray)
+    cv.polylines(band, [quad.round().astype(np.int32)], True, 255, 9)
+    edge = cv.convertScaleAbs(cv.Laplacian(gray, cv.CV_32F))
+    return bool(np.percentile(edge[band > 0], 95) >= 18)
+
+
 def analyze(frame, mode="spread", quad=None, fallback=None):
     if mode not in MODES:
         raise ValueError("Неизвестный формат")
+    automatic = mode == "auto"
     method = "manual" if quad is not None else "opencv"
     quad = detect(frame) if quad is None else quad
     if quad is None and fallback is not None:
@@ -316,6 +363,8 @@ def analyze(frame, mode="spread", quad=None, fallback=None):
         reason = "clipped"
     elif occlusion == "blocked":
         reason = "hand"
+    elif automatic and mode == "single" and sharp_dark_sheet(frame, quad, sheet):
+        metrics["edgeFocus"] = True
     elif mode != "cover" and metrics["light"] < 78:
         reason = "dark"
     elif mode != "cover" and metrics["sharpness"] < 14:

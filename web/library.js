@@ -6,16 +6,20 @@ const library = (() => {
     spanish: "Испанский словарь. Сохраняй пары испанских слов и русских переводов, артикли, род, примеры и порядок колонок. Различай n и ñ, сохраняй ударения, ¿ и ¡. Не дописывай отсутствующие переводы и не исправляй ошибки."
   };
   const menus={shelf:"toShelf",pages:"toPages",capture:"toCapture"};
-  let data, section="shelf", filter="all", book="", editing, serial=0;
-  const pages=(trash=false)=>data.frames.flatMap(frame=>{
-    const sides=Object.keys(frame.pages);
-    return (frame.mode==="cover"?[""]:sides).filter(side=>Boolean(frame.pages[side]?.trashed)===trash).map(side=>({frame,side,status:frame.pages[side]?.status}));
-  });
-  function options(el,selected,all=false) {
-    const list=Object.entries(data.books).map(([id,b])=>new Option(b.name,id));
-    if (all) list.unshift(new Option("Все тетради",""));
-    el.replaceChildren(...list);
-    el.value=selected in data.books?selected:all?"":"inbox";
+  let data, section="shelf", filter="all", book="inbox", editing, serial=0;
+  const leaves=()=>data.frames.flatMap(frame=>Object.entries(frame.pages)
+    .map(([side,meta])=>({frame,side,...meta})));
+  const pages=(trash=false)=>leaves().filter(p=>!p.cover && p.trashed===trash);
+  const refFor=({frame,side})=>({session:frame.session,id:frame.id,version:frame.version,side});
+  function change(action,refs,fields={}){
+    return api("pages",{action,pages:refs,access:data.access,revision:data.revision,...fields});
+  }
+  function destinations(){
+    const targets=Object.entries(data.books).filter(([id])=>id!==book);
+    $("targetBook").replaceChildren(new Option(targets.length?"Куда перенести…":"Сначала создай тетрадь",""),
+      ...targets.map(([id,b])=>new Option(b.name,id)));
+    $("targetBook").disabled=!targets.length;
+    $("moveSelected").disabled=true;
   }
   function note(msg="") {
     $("notice").hidden=!msg;
@@ -27,15 +31,14 @@ const library = (() => {
     section=name;
     for (const [id,btn] of Object.entries(menus)) {
       $(id).hidden=id!==name;
-      $(btn).setAttribute("aria-pressed",String(id===name));
+      $(btn).setAttribute("aria-pressed",String(id===(name==="pages" && book!=="inbox"?"shelf":name)));
     }
     if (name==="pages") renderPages();
     if (name==="shelf") renderBooks();
     window.scrollTo(0,0);
   }
-  function showPages(key="") {
+  function showPages(key="inbox") {
     book=key;
-    if (key) $("destination").value=key;
     filter="all";
     now("pages");
   }
@@ -64,7 +67,7 @@ const library = (() => {
     observer.observe(img);
     return img;
   }
-  function tile({frame,side,status},index) {
+  function tile({frame,side,status,book:owner,number}) {
     const btn=document.createElement("button");
     btn.className="tile";
     const mount=document.createElement("span");
@@ -72,8 +75,7 @@ const library = (() => {
     mount.append(thumb(frame,frame.pages[side]?.thumb?side+"-thumb":"preview"));
     const line=document.createElement("strong");
     const extra=document.createElement("small");
-    const label=side?"Страница":labels[frame.mode];
-    line.textContent=(book && section==="pages"?"":data.books[frame.book].name+" · ")+label+" "+index;
+    line.textContent=(section==="pages"?"":data.books[owner].name+" · ")+leafTitle(number);
     extra.textContent=({empty:"Текста нет",done:"Распознано",ready:"Не распознано",partial:"Ответ неполный"})[status] ||
       "Обложка";
     if (frame.review) extra.textContent+=" · Проверь кадр";
@@ -83,7 +85,7 @@ const library = (() => {
       extra.textContent="Выравниваю…";
       btn.disabled=true;
     }
-    btn.onclick=()=>inspect({...frame,number:index},frame.session,side,data.access);
+    btn.onclick=()=>inspect(frame,frame.session,side,data.access);
     return btn;
   }
   const selection=new Set();
@@ -97,8 +99,8 @@ const library = (() => {
     selection.clear();
     result();
   }
-  function selectable(page,index){
-    const button=tile(page,index);
+  function selectable(page){
+    const button=tile(page);
     if(!page.side || button.disabled) return button;
     available.push(page);
     const item=document.createElement("div"), pick=document.createElement("input");
@@ -115,7 +117,7 @@ const library = (() => {
     };
     button.onclick=()=>{
       if (selection.size || filter==="trash") pick.click();
-      else inspect({...page.frame,number:index},page.frame.session,page.side,data.access);
+      else inspect(page.frame,page.frame.session,page.side,data.access);
     };
     item.append(button,pick);
     return item;
@@ -130,7 +132,8 @@ const library = (() => {
     $("selectAll").checked=size>0 && size===available.length;
     $("selectAll").indeterminate=size>0 && size<available.length;
     $("selectedCount").textContent=size?"Выбрано · "+size:"";
-    $("clearSelected").hidden=!size;
+    $("targetBook").hidden=trash || !size;
+    $("moveSelected").hidden=trash || !size || $("targetBook").disabled;
     $("readSelected").hidden=trash || !ready;
     $("readSelected").textContent="Распознать · "+ready;
     $("trashSelected").hidden=!size || trash;
@@ -145,11 +148,12 @@ const library = (() => {
     updateBulk();
   }
   $("selectAll").onchange=()=>chooseAll($("selectAll").checked);
-  $("clearSelected").onclick=()=>chooseAll(false);
+  $("targetBook").onchange=()=>$("moveSelected").disabled=!$("targetBook").value;
+  $("moveSelected").onclick=()=>moveSelected();
   function block(active){
     working=active;
     lock();
-    $("grid").inert=$("bookFilter").disabled=$("editBook").disabled=active;
+    $("grid").inert=$("uncover").disabled=$("editBook").disabled=active;
     document.querySelectorAll("[data-state]").forEach(el=>{el.disabled=active;});
     if(active){
       result();
@@ -158,15 +162,17 @@ const library = (() => {
   }
   async function moveSelected(remove){
     if(working) return;
-    const refs=selectedPages().map(({frame,side})=>({session:frame.session,id:frame.id,version:frame.version,side}));
-    if(!refs.length) return;
+    const refs=selectedPages().map(refFor);
+    const moving=remove===undefined, target=$("targetBook").value;
+    if(!refs.length || (moving && !target)) return;
     block(true);
-    $("selectedCount").textContent=remove?"Перемещаю в корзину…":"Восстанавливаю…";
+    $("selectedCount").textContent=moving?"Переношу…":remove?"Перемещаю в корзину…":"Восстанавливаю…";
     try {
-      await api("trash",{remove,pages:refs,access:data.access,revision:data.revision});
+      if (moving) await change("move",refs,{book:target});
+      else await api("trash",{remove,pages:refs,access:data.access,revision:data.revision});
       selection.clear();
       await refresh();
-      result((remove?"В корзине · ":"Восстановлено · ")+refs.length);
+      result((moving?"Перенесено в «"+data.books[target].name+"» · ":remove?"В корзине · ":"Восстановлено · ")+refs.length);
     } catch(e){result(readable(e));}
     finally{block(false);}
   }
@@ -216,12 +222,34 @@ const library = (() => {
       if(reason) $("batchResult").scrollIntoView({block:"center"});
     }
   };
+  function coverFor(id){
+    if(id==="inbox") return;
+    const leaf=leaves().find(p=>p.book===id && p.cover);
+    if(leaf) return {...leaf,image:thumb(leaf.frame,leaf.thumb?leaf.side+"-thumb":leaf.side)};
+    const legacy=data.frames.findLast(frame=>frame.mode==="cover" && frame.book===id);
+    if(legacy) return {image:thumb(legacy,"preview")};
+  }
   function renderPages() {
     clearTiles();
-    $("bookTitle").textContent=data.books[book]?.name || "Страницы";
-    $("editBook").hidden=!book || book==="inbox";
-    options($("bookFilter"),book,true);
-    const inBook=p=>!book || p.frame.book===book;
+    $("bookTitle").textContent=data.books[book].name;
+    $("editBook").hidden=book==="inbox";
+    const cover=coverFor(book);
+    $("bookCover").hidden=!cover;
+    $("bookCover").replaceChildren(...(cover?[cover.image]:[]));
+    $("uncover").hidden=!cover?.side;
+    $("uncover").onclick=async()=>{
+      if(working) return;
+      block(true);
+      try{
+        await change("uncover",[refFor(cover)]);
+        filter="all";
+        selection.clear();
+        await refresh();
+      }catch(e){result(readable(e));}
+      finally{block(false);}
+    };
+    destinations();
+    const inBook=p=>p.book===book;
     const rows=pages().filter(inBook), trash=pages(true).filter(inBook);
     available=[];
     const matches=(p,state)=>state==="all" || p.status===state || (state==="done" && p.status==="empty") ||
@@ -233,28 +261,29 @@ const library = (() => {
       b.setAttribute("aria-pressed",String(filter===b.dataset.state));
       b.onclick=()=>{resetSelection();filter=b.dataset.state;renderPages();};
     }
-    const tiles=filter==="trash"?trash.map((p,i)=>selectable(p,i+1)):
-      rows.flatMap((p,i)=>matches(p,filter)?[selectable(p,i+1)]:[]);
+    const tiles=(filter==="trash"?trash:rows.filter(p=>matches(p,filter))).map(selectable);
     const visible=new Set(available.map(pageId));
     for(const id of selection) if(!visible.has(id)) selection.delete(id);
     updateBulk();
     $("grid").replaceChildren(...tiles);
     $("blank").hidden=Boolean(tiles.length);
-    $("blank").textContent=filter==="trash"?"Корзина пуста.":rows.length?"Здесь пока нет таких страниц.":"Выбери «Захват», чтобы добавить первые страницы.";
+    $("blank").textContent=filter==="trash"?"Корзина пуста.":rows.length?"Здесь пока нет таких страниц.":book==="inbox"?"Стопка пуста. Новые листы появятся здесь после сканирования.":"Перенеси сюда листы из стопки.";
   }
   function renderBooks() {
     clearTiles();
     const all=pages();
     const covers=[];
     for (const [id,b] of Object.entries(data.books)){
-      const entries=all.filter(p=>p.frame.book===id);
+      const entries=all.filter(p=>p.book===id);
       if (!entries.length && id==="inbox") continue;
       const btn=document.createElement("button");
       btn.className="volume";
       const cover=document.createElement("span");
-      cover.className="binding "+b.color;
-      const photo=entries.findLast(p=>p.frame.mode==="cover");
-      if (photo) cover.append(thumb(photo.frame,"preview"));
+      const photo=coverFor(id);
+      cover.className=id==="inbox"?"paperStack":"binding "+b.color;
+      if(id==="inbox"){
+        for(let i=0;i<Math.min(entries.length,3);i++) cover.append(document.createElement("i"));
+      } else if (photo) cover.append(photo.image);
       else {
         const paper=document.createElement("i");
         paper.textContent=b.name;
@@ -263,7 +292,7 @@ const library = (() => {
       const title=document.createElement("strong");
       title.textContent=b.name;
       const count=document.createElement("small");
-      count.textContent="Сканов "+entries.filter(p=>p.side).length+" · с текстом "+entries.filter(p=>p.status==="done").length;
+      count.textContent="Листов "+entries.length+" · с текстом "+entries.filter(p=>p.status==="done").length;
       btn.append(cover,title,count);
       btn.onclick=()=>showPages(id);
       covers.push(btn);
@@ -271,7 +300,7 @@ const library = (() => {
     $("books").replaceChildren(...covers);
     $("welcome").hidden=Boolean(covers.length);
     $("recent").hidden=!all.length;
-    $("latest").replaceChildren(...all.slice(-5).map((p,i)=>tile(p,Math.max(all.length-5,0)+i+1)).reverse());
+    $("latest").replaceChildren(...all.slice(-5).map(tile).reverse());
   }
   let repairing=false;
   async function repair(frames) {
@@ -302,7 +331,7 @@ const library = (() => {
     try {
       const result=await api("library");
       if(rev!==serial) return;
-      if(!result.models) {
+      if(!result.stack) {
         note("Запущена старая версия сервера. Открой Notes Archive Buddy по новому локальному адресу.");
         return;
       }
@@ -310,20 +339,14 @@ const library = (() => {
       syncCapture(result);
       const legacy=result.frames.filter(f=>f.legacy);
       if(legacy.length && !busy && !running && !repairing) repair(legacy);
-      for (const el of document.querySelectorAll("[data-page-key]")){
-        const [session,id,side]=el.dataset.pageKey.split("/");
-        const frame=result.frames.find(f=>f.session===session && f.id===id);
-        if (frame && frame.pages[side]) el.textContent=({ready:"Не распознано",partial:"Частично",empty:"Текста нет",done:"Распознано"})[frame.pages[side].status];
-      }
-      note(data.skipped?"Не удалось открыть серий — "+data.skipped+". Проверь папку с оригиналами.":"");
-      options($("destination"),$("destination").value);
+      note(data.skipped?"Не удалось открыть часть архива. Проверь папку с оригиналами.":"");
       if(section==="shelf") renderBooks();
       if(section==="pages") renderPages();
       lock();
     } catch(e){note(readable(e));}
   }
   function lock() {
-    for(const id of [...Object.values(menus),"toSettings","createHere","destination","newBook","browse"])
+    for(const id of [...Object.values(menus),"toSettings","newBook","browse"])
       $(id).disabled=running || busy || working || !data;
     $("browse").hidden=!savedCount || running || busy;
   }
@@ -411,56 +434,161 @@ const library = (() => {
         book:editing,name:$("bookName").value,color:$("hue").value,prompt:$("instructions").value});
       $("preferences").close();
       await refresh();
-      if(result.book) {
-        $("destination").value=result.book;
-        if(section!=="capture") showPages(result.book);
-      }
+      if(result.book) showPages(result.book);
     } catch(e){$("prefError").textContent=readable(e);}
     finally{$("dismiss").disabled=$("saveSettings").disabled=false;}
   };
   function organize(shot,session,access,side) {
-    $("organize").open=false;
-    $("organize").hidden=!access;
-    if(!access) return;
-    const ref={session,id:shot.id,version:shot.version,access};
-    $("fixBox").hidden=!side;
-    $("turns").value=$("layoutMode").value="auto";
-    $("fixLayout").disabled=false;
-    $("fixLayout").onclick=async()=>{
-      const angle=$("turns").value;
-      $("fixLayout").disabled=$("recognize").disabled=true;
-      try {
-        await api("layout",{...ref,turns:angle==="auto"?"auto":Number(angle),mode:$("layoutMode").value});
-        filter="all";
-        closeInspect();
-        await refresh();
-        showPages(shot.book);
-      } catch(e){closeInspect();note(readable(e));}
+    const page=shot.pages[side];
+    $("organize").hidden=!page || !access;
+    if(!page || !access) return;
+    const ref={id:shot.id,session,side,version:shot.version};
+    const input=$("paperNumber");
+    $("leafMessage").textContent="";
+    input.value=input.defaultValue=page.number??"";
+    input.oninput=()=>{
+      $("leafMessage").textContent="";
+      $("saveNumber").hidden=input.value===input.defaultValue;
     };
-    options($("moveTo"),shot.book);
-    $("moveFrame").disabled=true;
-    $("moveTo").onchange=()=>$("moveFrame").disabled=$("moveTo").value===shot.book;
-    $("moveFrame").onclick=async()=>{
-      $("moveFrame").disabled=true;
-      try {
-        const target=$("moveTo").value;
-        await api("settings",{revision:data.revision,action:"move",...ref,book:target});
-        closeInspect();
+    input.oninput();
+    $("numberForm").onsubmit=async event=>{
+      event.preventDefault();
+      if($("saveNumber").hidden || input.disabled) return;
+      const number=input.value||null;
+      $("organize").inert=true;
+      try{
+        const saved=await change("number",[ref],{number});
+        data.revision=saved.revision;
+        modelFlow.updateRevision(saved.revision);
+        input.defaultValue=number??"";
+        page.number=number;
+        page.manualNumber=true;
+        $("caption").textContent=leafTitle(number);
+        $("saveNumber").hidden=true;
+        $("leafMessage").textContent="Сохранено";
         await refresh();
-        showPages(target);
-      } catch(e){closeInspect();note(readable(e));}
+      }catch(e){$("leafMessage").textContent=readable(e);}
+      finally{$("organize").inert=false;}
     };
+    $("makeCover").hidden=page.book==="inbox" || section!=="pages" || book!==page.book;
+    $("makeCover").classList.toggle("primary",page.coverHint);
+    $("makeCover").onclick=async()=>{
+      $("organize").inert=true;
+      try{
+        await change("cover",[ref]);
+        closeInspect();
+      }catch(e){$("leafMessage").textContent=readable(e);}
+      finally{$("organize").inert=false;}
+    };
+    $("correct").onclick=()=>correct(ref,section==="pages" && book==="inbox" && shot.canSplit);
+    $("previous").hidden=!shot.history;
+    $("previous").onclick=()=>versions(ref,shot.history);
+  }
+  function metadata(record){
+    if(!record || record.incomplete || record.unsaved) return;
+    const {session,id,view}=currentView;
+    const page=data.frames.find(f=>f.session===session && f.id===id)?.pages[view.split("-")[0]];
+    if(!page) return;
+    if(!page.manualNumber && $("saveNumber").hidden && record.pageNumber){
+      page.number=record.pageNumber;
+      $("paperNumber").value=$("paperNumber").defaultValue=page.number;
+      $("caption").textContent=leafTitle(page.number);
+    }
+    if(record.coverHint) $("makeCover").classList.add("primary");
+  }
+  let requestId=0;
+  function correct(ref,canSplit){
+    const dialog=$("correction"), mode=$("layoutMode"), save=$("fixLayout");
+    mode.hidden=!canSplit;
+    mode.value="leaf";
+    let angle=0, preview, saving=false;
+    const base={...ref,access:data.access,revision:data.revision};
+    async function render(turns){
+      const token=++requestId;
+      const split=mode.value!=="leaf";
+      const options={...base,side:split?null:ref.side,turns,mode:mode.value};
+      $("splitHint").hidden=!split;
+      save.disabled=true;
+      preview=null;
+      $("previewImages").replaceChildren();
+      $("previewState").textContent="Готовлю предпросмотр…";
+      try{
+        const result=await api("preview-layout",options);
+        if(!dialog.open || token!==requestId) return;
+        angle=result.turns??0;
+        const images=result.images.map(src=>{
+          const img=document.createElement("img");
+          img.src="data:image/jpeg;base64,"+src;
+          img.alt="Предпросмотр листа";
+          return img;
+        });
+        await Promise.all(images.map(img=>img.decode()));
+        if(!dialog.open || token!==requestId) return;
+        $("previewImages").replaceChildren(...images);
+        preview={...options,digest:result.digest};
+        save.disabled=!split && turns===0;
+        $("previewState").textContent=result.turns===null?"Не удалось определить верх. Проверь поворот.":"";
+      }catch(e){if(token===requestId) $("previewState").textContent=readable(e);}
+    }
+    mode.onchange=()=>{angle=0;render(0);};
+    $("turnLeft").onclick=()=>render(angle=(angle+1)%4);
+    $("turnRight").onclick=()=>render(angle=(angle+3)%4);
+    $("align").onclick=()=>render("auto");
+    $("cancelFix").onclick=()=>dialog.close();
+    dialog.oncancel=e=>{if(saving) e.preventDefault();};
+    dialog.onclose=()=>{$("previewImages").replaceChildren();};
+    save.onclick=async()=>{
+      if(!preview || saving) return;
+      saving=save.disabled=$("cancelFix").disabled=$("fixBox").inert=true;
+      $("previewState").textContent="Сохраняю…";
+      try{
+        await api("layout",preview);
+        dialog.close();
+        if(!preview.side) filter="all";
+        closeInspect();
+      }catch(e){$("previewState").textContent=readable(e);}
+      finally{saving=save.disabled=$("cancelFix").disabled=$("fixBox").inert=false;}
+    };
+    dialog.showModal();
+    render(0);
+  }
+  function versions(ref,count){
+    const dialog=$("versions"), menu=$("versionIndex"), box=$("versionPages");
+    menu.replaceChildren(...Array.from({length:count},(_,i)=>new Option("Версия "+(count-i),i)));
+    menu.onchange=async()=>{
+      const token=++requestId;
+      box.textContent="Загружаю…";
+      try{
+        const result=await api("previous",{...ref,access:data.access,index:Number(menu.value)});
+        if(!dialog.open || token!==requestId) return;
+        box.replaceChildren(...result.pages.map(p=>{
+          const part=document.createElement("section"), img=document.createElement("img"), title=document.createElement("h3");
+          img.src="data:image/jpeg;base64,"+p.image;
+          img.alt=title.textContent=leafTitle(p.number);
+          part.append(title,img);
+          for(const text of p.texts){
+            const pre=document.createElement("pre");
+            pre.textContent=text;
+            part.append(pre);
+          }
+          return part;
+        }));
+      }catch(e){if(token===requestId) box.textContent=readable(e);}
+    };
+    $("closeVersions").onclick=()=>dialog.close();
+    dialog.onclose=()=>box.replaceChildren();
+    dialog.showModal();
+    menu.onchange();
   }
   $("toShelf").onclick=()=>{now("shelf");refresh();};
   $("toPages").onclick=()=>{showPages();refresh();};
   $("toSettings").onclick=()=>edit("default");
   $("toCapture").onclick=$("firstScan").onclick=()=>now("capture");
-  $("browse").onclick=()=>{ showPages($("browse").dataset.book);refresh(); };
-  $("bookFilter").onchange=()=>showPages($("bookFilter").value);
+  $("browse").onclick=$("toPages").onclick;
   $("editBook").onclick=()=>edit(book);
-  $("newBook").onclick=$("createHere").onclick=()=>edit("");
+  $("newBook").onclick=()=>edit("");
   window.archiveReady=true;
   lock();
   refresh();
-  return {refresh,lock,organize,showPages,note};
+  return {refresh,lock,organize,metadata,showPages,note};
 })();

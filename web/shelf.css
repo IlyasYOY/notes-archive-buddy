@@ -4,7 +4,7 @@ nav {position:sticky;top:0;height:100vh;padding:32px 16px 24px;display:flex;flex
 nav button {justify-content:flex-start;background:none;border:0;padding:11px 16px;gap:13px;font-size:15px}
 nav button[aria-pressed=true] {background:#dce7d9;color:#145336;font-weight:600}
 nav button:not(:disabled):hover {background:#e4e9df}
-nav .local {margin-top:auto;padding:0 8px;font-size:12px}
+
 main.wrap {padding-inline:clamp(20px,4vw,70px);width:100%;margin:0 auto;min-width:0}
 .heading {margin:42px 0 26px}
 h1,.volume strong,.tile strong {overflow-wrap:anywhere}
@@ -38,8 +38,8 @@ h1,.volume strong,.tile strong {overflow-wrap:anywhere}
 .sample {height:190px;width:188px;position:relative;margin:auto}
 .sample .binding {position:absolute;width:109px;transform:rotate(-13deg);left:15px}
 .sample .moss {transform:rotate(9deg);left:68px}
-.destination,.filters {display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:18px;font-size:14px}
-.destination span {margin-left:auto;color:var(--quiet);font-size:13px}
+.filters {display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:18px;font-size:14px}
+
 .filters {gap:0;border-bottom:1px solid var(--rule);margin:20px 0 24px}
 .filters button {background:none;border:0;border-radius:0;border-bottom:2px solid transparent;color:var(--quiet);white-space:pre}
 .filters [aria-pressed=true] {border-bottom-color:var(--green);color:var(--green);font-weight:600}
@@ -60,17 +60,17 @@ textarea {resize:vertical;line-height:1.5}
 details {font-size:14px;margin:14px 0;color:var(--quiet)}
 details pre {white-space:pre-wrap;font:13px/1.5 system-ui;overflow-wrap:anywhere;background:#efefe9;padding:10px;border-radius:8px}
 summary {cursor:pointer;color:var(--green)}
-#moveFrame,#moveTo {margin-top:9px}
+
 #organize {border-top:1px solid var(--rule);padding-top:12px;font-size:13px}
 #capture .workspace {grid-template-columns:minmax(0,1fr) minmax(230px,26%)}
 #capture .heading {flex-wrap:wrap}
 #capture aside {padding-inline:14px}
 @media(max-width:1150px) {
- body {grid-template-columns:182px minmax(0,1fr)}
+ body {grid-template-columns:202px minmax(0,1fr)}
  nav {padding-inline:10px}
  .brand {font-size:18px;gap:6px}
  main.wrap {padding-inline:22px}
- .destination span {margin-left:0}
+
  .workspace {gap:14px}
  #stage {min-height:399px}
  .sources select {max-width:160px}
@@ -79,7 +79,7 @@ summary {cursor:pointer;color:var(--green)}
  body {display:block}
  nav {position:static;height:auto;display:flex;align-items:center;flex-direction:row;flex-wrap:wrap;border:0;border-bottom:1px solid var(--rule);padding:12px 20px;gap:4px}
  .brand {margin-right:auto;padding:0 6px}
- nav .local {display:none}
+
  nav button {padding:8px 10px;font-size:14px;gap:6px}
  .heading {margin:24px 0 20px}
 }
@@ -117,7 +117,6 @@ summary {cursor:pointer;color:var(--green)}
 #transcript {font:14px/1.6 ui-monospace,Menlo,monospace;margin-top:0}
 #recognized {background:transparent;padding:0}
 #organize {margin-top:32px}
-#fixBox select,#fixBox button {margin:8px 0}
 #modelStatus {color:#87471a}
 #modelName,#effort {width:100%}
 .modelOptions {display:grid;grid-template-columns:1fr 1fr;gap:14px}
@@ -141,7 +140,7 @@ summary {cursor:pointer;color:var(--green)}
  .fastLine small {display:block;margin:1px 0 0}
  #preferences .rowActions button {font-size:13px;padding:7px 8px}
 }
-@media(max-width:540px){#capture .modes button svg{display:none} #capture .modes button{padding-inline:3px} #capture .modes{flex-wrap:wrap} .tile small{font-size:12px}}
+@media(max-width:540px){.tile small{font-size:12px}}
 
 #keyState {display:block;margin-top:6px;color:var(--quiet)}
 #apiKey:focus-visible {outline:2px solid var(--green)}
@@ -161,3 +160,35 @@ summary {cursor:pointer;color:var(--green)}
 @media(max-width:710px){#bulk {gap:6px 10px;font-size:13px} #bulk button{font-size:13px;padding:6px 10px} .pick {height:22px;width:22px}}
 
 #batchResult pre {white-space:pre-wrap;user-select:all;max-height:40vh;overflow:auto}
+
+.paperStack {width:92%;max-width:205px;aspect-ratio:.72;position:relative;margin:7px 0 16px;transition:transform .2s}
+.paperStack i {position:absolute;inset:5% 6%;border:1px solid #d8d3c4;background:#fdfbf5;box-shadow:1px 4px 8px #43352021}
+.paperStack i:nth-last-child(3) {transform:translate(5%,1%) rotate(5deg)}
+.paperStack i:nth-last-child(2) {transform:translate(-4%,0) rotate(-5deg)}
+.paperStack i:last-child {background:linear-gradient(90deg,transparent 14%,#c7887566 14% 14.7%,transparent 14.7%),repeating-linear-gradient(#fffdf7 0 16px,#a9c2be80 16px 17px)}
+.paperStack i:last-child::after {content:"";position:absolute;top:-1px;right:-1px;border:10px solid #e1ded1;border-top-color:#faf9f5;border-right-color:#faf9f5;box-shadow:-2px 2px 2px #4438260f}
+.volume:hover .paperStack {transform:translateY(-3px)}
+#pages .heading {flex-wrap:wrap;justify-content:flex-start}
+#bookTitle {min-width:0;flex:1 1 160px}
+#bookCover img {display:block;width:58px;height:80px;object-fit:cover;border-radius:3px 6px 6px 3px;box-shadow:0 2px 6px #3a342521}
+#targetBook {max-width:min(270px,100%);text-overflow:ellipsis}
+#numberForm,.leafActions,#fixBox {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#numberForm {margin-bottom:14px}
+#paperNumber {font:inherit;font-size:16px;padding:7px;width:84px;color:inherit;background:var(--panel);border:1px solid var(--rule);border-radius:7px}
+#organize button {font-size:13px;padding:8px 10px}
+#leafMessage,#previewState {color:var(--quiet);font-size:14px;margin-block:8px}
+#correction .rowActions {justify-content:flex-end}
+#previewImages {margin-top:16px;display:flex;align-items:center;justify-content:center;gap:10px;background:#e9eae2;border-radius:10px;padding:12px;min-height:34vh}
+#previewImages img {min-width:0;object-fit:contain;max-width:100%;max-height:54vh;box-shadow:0 2px 6px #352d1e20}
+#previewImages img:not(:only-child) {max-width:calc(50% - 5px)}
+#versionPages {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:20px}
+#versionPages img {width:100%;max-height:60vh;object-fit:contain}
+#versionPages pre {white-space:pre-wrap;overflow-wrap:anywhere}
+#versionPages section {min-width:0}
+#capture .shot:disabled {opacity:1;cursor:default}
+#items:not(:empty) {margin-top:10px}
+@media(max-width:640px){
+ #fixBox button {font-size:13px;padding:7px 9px}
+ #previewImages {min-height:22vh;padding:6px;gap:5px}
+ #layoutMode {width:100%}
+}

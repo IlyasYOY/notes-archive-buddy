@@ -22,7 +22,10 @@ def test_lease_and_controlled_access(tmp_path):
     start = send(a, "start", {"deviceId": "should-stay-private", "width": 1280})
     assert s.current.settings == {"width": 1280}
     raw = encode(scene(paper(0)[0], paper(1)[0], size=(960, 540)), ".jpg")
-    output = s.handle("/api/frame", a, {"X-Mode": "spread", "X-Action": "manual"}, raw)
+    s.current.hold = 0.001
+    for _ in range(3):
+        output = s.handle("/api/frame", a, {"X-Mode": "cover", "X-Action": "manual"}, raw)
+    assert output["item"]["mode"] == "spread"
     assert output["pages"] == 2
     image = {"session": start["id"], "view": "original", "id": output["item"]["id"]}
     assert send(a, "image", image) == raw

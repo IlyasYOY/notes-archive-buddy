@@ -20,6 +20,7 @@ const modelFlow = (() => {
     $("copyText").textContent="Копировать Markdown";
   }
   function show(record) {
+    library.metadata(record);
     const done=record && !record.incomplete;
     $("scanState").textContent=done ? (record.text?"Распознано":"Текста нет") :
       record?"Распознано частично":"Не распознано";
@@ -114,5 +115,5 @@ const modelFlow = (() => {
     }
     setTimeout(()=>{$("copyText").textContent="Копировать Markdown";},2200);
   };
-  return {page,reset,batchPage};
+  return {page,reset,batchPage,updateRevision:value=>{revision=value;}};
 })();

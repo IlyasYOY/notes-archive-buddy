@@ -496,14 +496,23 @@ def test_notebook_prompt_move_and_history(prepared, tmp_path):
         "settings",
         dict(action="book", revision=0, name="Словарь", color="clay", prompt="Учитывай ñ."),
     )
-    lab.post("settings", dict(req, action="move", revision=1, book=new["book"]))
+    lab.post(
+        "pages",
+        dict(
+            action="move",
+            revision=1,
+            book=new["book"],
+            access=initial["access"],
+            pages=[dict(req, side="right")],
+        ),
+    )
     with pytest.raises(ValueError):
         lab.post("model/confirm", dict(req, ticket=first["ticket"]))
     lab.send.assert_not_called()
     offer = lab.post("model/preview", req)
     assert offer["instructions"].endswith("Учитывай ñ.")
     lab.post("model/confirm", dict(req, ticket=offer["ticket"]))
-    assert lab.send.call_args.args[0]["instructions"] == offer["instructions"]
+    assert lab.send.call_args.args[0]["instructions"].startswith(offer["instructions"])
     lab.post("settings", dict(action="default", prompt="Новый общий текст", revision=2))
     with pytest.raises(ValueError):
         lab.post("settings", dict(action="default", prompt="Старая вкладка", revision=2))
@@ -519,7 +528,9 @@ def test_notebook_prompt_move_and_history(prepared, tmp_path):
 
     saved = reopen("library", {})
     frame = saved["frames"][0]
-    assert frame["book"] == new["book"] and frame["pages"]["left"]["status"] == "ready"
+    assert frame["pages"]["right"]["book"] == new["book"]
+    assert frame["pages"]["left"]["book"] == "inbox"
+    assert frame["pages"]["left"]["status"] == "ready"
     assert frame["pages"]["right"]["status"] == "done"
     history = reopen("history", dict(req, access=saved["access"]))
     assert len(history["records"]) == 2
@@ -664,11 +675,120 @@ def test_auto_split_rotated_a5_and_upgrade_old_single(lab, tmp_path, monkeypatch
     monkeypatch.setattr(orientation, "orientation", lambda *_: 1)
     lab.post("reserve")
     lab.post("start")
-    frame = lab.post(
-        "frame",
-        encode(turned, ".jpg"),
-        **{"X-Mode": "auto", "X-Action": "manual", "X-Corners": json.dumps(FULL)},
-    )
+    lab.studio.current.hold = 0.001
+    for _ in range(3):
+        frame = lab.post("frame", encode(turned, ".jpg"))
     assert frame["pages"] == 2 and frame["item"]["autoTurns"] == 1
     assert list(frame["thumbnails"]) == ["left", "right"]
     lab.send.assert_not_called()
+
+
+def test_preserve_leaf_and_history_on_resplit(prepared, tmp_path):
+    lab = prepared
+    lib = lab.post("library")
+    ref = {**lab.image, "revision": 0, "access": lib["access"]}
+    lab.send.return_value = answer("NAB|52|page\n# Buen día")
+    offer = lab.post("model/preview", dict(ref, sha256=lab.req["sha256"]))
+    lab.post("model/confirm", dict(ref, sha256=lab.req["sha256"], ticket=offer["ticket"]))
+    assert lab.post("library")["frames"][0]["pages"]["right"]["number"] == "52"
+    lab.post("pages", dict(ref, pages=[dict(ref, side="right")], action="number", number="25"))
+    ref["revision"] = 1
+    change = dict(ref, side="right", turns=1)
+    preview = lab.post("preview-layout", change)
+    assert len(preview["images"]) == 1
+    with pytest.raises(ValueError):
+        lab.post("layout", dict(change, digest="other"))
+    assert not (lab.folder / "layout.json").exists()
+    v = lab.post("layout", dict(change, digest=preview["digest"]))["version"]
+    ref["version"] = v
+    assert (lab.folder / v / "left-scan.png").read_bytes() == (
+        lab.folder / "left-scan.png"
+    ).read_bytes()
+    right = lab.post("library")["frames"][0]["pages"]["right"]
+    assert right["number"] == "25" and right["status"] == "done"
+    for mode in ("single", "spread"):
+        correction = dict(ref, turns=0, mode=mode)
+        preview = lab.post("preview-layout", correction)
+        assert len(preview["images"]) == (2 if mode == "spread" else 1)
+        saved = lab.post("layout", dict(correction, digest=preview["digest"]))
+        ref["version"] = saved["version"]
+        with pytest.raises(ValueError):
+            lab.post("layout", dict(correction, digest=preview["digest"]))
+    studio = Studio(tmp_path)
+
+    def reopen(route, body):
+        return studio.handle("/api/" + route, "two", {}, json.dumps(body).encode())
+
+    lib = reopen("library", {})
+    frame = lib["frames"][0]
+    assert frame["history"] == 2
+    assert set(frame["pages"]) == {"left", "right"}
+    for p in frame["pages"].values():
+        assert p["book"] == "inbox" and p["status"] == "ready" and p["number"] is None
+    old = reopen("previous", dict(ref, access=lib["access"], index=1))["pages"]
+    assert old[1]["texts"] == ["# Buen día"] and old[1]["number"] == "25"
+    assert base64.b64decode(old[1]["image"]).startswith(b"\xff\xd8")
+    assert lab.send.call_count == 1
+
+
+def test_leaf_setting_guards_and_cover_replacement(prepared):
+    lab = prepared
+    lib = lab.post("library")
+    book = lab.post(
+        "settings", dict(revision=0, action="book", name="Блокнот", color="moss", prompt="")
+    )["book"]
+    ref = dict(lab.image, access=lib["access"])
+    left, right = [dict(ref, side=side) for side in ("left", "right")]
+
+    def edit(action, revision, *refs, **extra):
+        lab.post("pages", dict(ref, action=action, revision=revision, pages=refs, **extra))
+
+    def pages():
+        return lab.post("library")["frames"][0]["pages"]
+
+    with pytest.raises(ValueError):
+        edit("cover", 1, left)
+    with pytest.raises(ValueError):
+        edit("move", 1, left, dict(right, version="stale"), book=book)
+    assert pages()["left"]["book"] == "inbox"
+    edit("move", 1, left, book=book)
+    with pytest.raises(ValueError):
+        lab.post("preview-layout", dict(ref, revision=2, mode="single"))
+    assert pages()["right"]["book"] == "inbox"
+    edit("number", 2, left, number="001")
+    edit("cover", 3, left)
+    edit("move", 4, right, book=book)
+    edit("cover", 5, right)
+    assert pages()["right"]["cover"] and not pages()["left"]["cover"]
+    assert pages()["left"]["number"] == "001"
+    edit("uncover", 6, right)
+    edit("move", 7, left, right, book="inbox")
+    edit("trash", 8, left, remove=True)
+    with pytest.raises(ValueError):
+        lab.post("preview-layout", dict(ref, revision=9, mode="single"))
+    assert not lab.send.called
+
+
+def test_clear_number_overrides_metadata_even_on_repeat(prepared):
+    lab = prepared
+    ref = dict(lab.req, access=lab.post("library")["access"])
+    lab.post(
+        "pages",
+        dict(ref, action="number", revision=0, pages=[dict(ref, side="right")], number=None),
+    )
+    lab.send.return_value = answer("NAB|56|page\nТекст")
+    offer = lab.post("model/preview", ref)
+    result = lab.post("model/confirm", dict(ref, ticket=offer["ticket"]))
+    assert result["pageNumber"] == "56" and result["text"] == "Текст"
+    assert lab.post("library")["frames"][0]["pages"]["right"]["number"] is None
+    assert lab.post("model/preview", ref)["result"]["reused"]
+    assert lab.send.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ("header", "cover"), [("NAB|?|cover", True), ("NAB|?|page", False), ("NAB|02.12|page", False)]
+)
+def test_meta_header_is_not_markdown(header, cover):
+    record = remote.response_text(answer(header + "\n## 23.10"), LUNA)
+    assert record["pageNumber"] is None and record["coverHint"] == cover
+    assert record["text"] == "## 23.10"

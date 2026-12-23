@@ -139,9 +139,9 @@ class Studio:
         if min(w, h) < 250:
             raise ValueError("Страница слишком мала. Выбери область крупнее.")
         if mode == "spread" and not 1.09 <= w / h <= 2.05:
-            raise ValueError("Проверь границы разворота или выбери одну страницу.")
+            raise ValueError("Проверь границы разворота.")
         session = self.recent[1] if self.recent and self.recent[0] == client else None
-        book = self.library.book(obj.get("book", "inbox"))
+        book = "inbox"
         if session is None or session.source != "photo" or session.closed or session.book != book:
             if session and not session.closed:
                 session.finish()
@@ -158,7 +158,7 @@ class Studio:
         )
         if not (item := result["item"]):
             if result["status"] == "repeat":
-                raise Conflict("Это фото уже подготовлено в текущей серии.")
+                raise Conflict("Это фото уже подготовлено.")
             raise ValueError(result["hint"])
         folder = session.path / item["id"]
         self.pending_photo = None
@@ -209,14 +209,21 @@ class Studio:
         if path == "/api/read":
             return self.read_text(client, json.loads(data))
         with self.lock:
-            if path == "/api/trash":
+            if path == "/api/previous":
+                return self.library.previous(client, json.loads(data))
+            if path in ("/api/trash", "/api/pages"):
                 if self.owner or self.reader.locked():
                     raise Conflict("Сначала заверши съёмку или распознавание.")
-                return self.library.trash(client, json.loads(data))
-            if path == "/api/layout":
+                obj = json.loads(data)
+                return self.library.edit_pages(
+                    client, obj, "trash" if path == "/api/trash" else obj.get("action")
+                )
+            if path in ("/api/layout", "/api/preview-layout"):
                 if self.owner or self.reader.locked():
                     raise Conflict("Сначала заверши съёмку или распознавание.")
-                return self.library.layout(client, json.loads(data))
+                return self.library.layout(
+                    client, json.loads(data), preview=path == "/api/preview-layout"
+                )
             if path == "/api/library":
                 return self.library.list(client)
             if path == "/api/settings":
@@ -228,8 +235,6 @@ class Studio:
                         raise ValueError("Открой настройки заново.")
                     if self.reader.locked():
                         raise Conflict("Дождись завершения распознавания.")
-                if obj.get("action") == "move" and obj.get("access") != self.library.token(client):
-                    raise ValueError("Открой список страниц заново.")
                 return self.library.update(obj)
             if path == "/api/history":
                 obj = json.loads(data)
@@ -276,7 +281,7 @@ class Studio:
                 self.finish_photos()
                 self.owner = client
             if self.owner != client:
-                raise Conflict("Серия закрыта. Включи камеру заново")
+                raise Conflict("Включи камеру заново")
             self.last_seen = time.monotonic()
             if path == "/api/reserve":
                 return {}
@@ -286,7 +291,7 @@ class Studio:
                         self.base,
                         settings=settings(json.loads(data)),
                         fallback=self.finder,
-                        book=self.library.book(json.loads(data).get("book", "inbox")),
+                        book="inbox",
                     )
                 return self.current.summary()
             if path == "/api/end":
@@ -294,18 +299,7 @@ class Studio:
             if not self.current:
                 raise Conflict("Сначала включи камеру")
             if path == "/api/frame":
-                rotation = int(headers.get("X-Rotation", "0"))
-                if rotation not in (0, 90, 180, 270):
-                    raise ValueError("Недопустимый угол поворота")
-                frame = decode_camera(data)
-                result = self.current.feed(
-                    frame,
-                    raw=data,
-                    rotation=rotation,
-                    mode=headers.get("X-Mode", "auto"),
-                    action=headers.get("X-Action", "auto"),
-                    quad=manual_corners(headers.get("X-Corners"), frame),
-                )
+                result = self.current.feed(decode_camera(data), raw=data, mode="auto")
                 if shot := result["item"]:
                     thumbnails(result, self.current.path / shot["id"])
                 return result
@@ -496,6 +490,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             maximum = {
                 "/api/trash": 2 * MIB,
+                "/api/pages": 2 * MIB,
                 "/api/settings": 64 * 1024,
                 "/api/clip": MAX_CLIP,
                 "/api/frame": 12 * MIB,

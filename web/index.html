@@ -17,8 +17,6 @@
  <symbol id="spread" viewBox="0 0 24 24"><path d="M2 5q5-2 10 1 5-3 10-1v14q-5-2-10 1-5-3-10-1ZM12 6v14"/></symbol>
  <symbol id="single" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></symbol>
  <symbol id="cover" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="3"/><path d="M8 2v20m8-20v9l-2-2-2 2V2"/></symbol>
- <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v4"/></symbol>
- <symbol id="redo" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></symbol>
  <symbol id="cross" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
  <symbol id="turn" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 16-6l2 3m0-6v6h-6"/><rect x="5" y="13" width="13" height="8" rx="2"/></symbol>
  <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5 11-11"/></symbol>
@@ -28,10 +26,9 @@
 <nav aria-label="Архив">
  <div class="brand"><img src="/mark.svg" width="38" height="38" alt=""><span>Notes Archive<br> Buddy</span></div>
  <button id="toShelf" aria-pressed="true"><svg><use href="#cover"/></svg>Тетради</button>
- <button id="toCapture"><svg><use href="#camera"/></svg>Захват</button>
- <button id="toPages"><svg><use href="#single"/></svg>Страницы</button>
+ <button id="toCapture"><svg><use href="#camera"/></svg>Сканирование</button>
+ <button id="toPages"><svg><use href="#single"/></svg>Стопка</button>
  <button id="toSettings"><svg><use href="#corners"/></svg>Настройки</button>
- <div class="local"><svg><use href="#lock"/></svg>На этом компьютере</div>
 </nav>
 <main class="wrap">
  <div id="notice" role="alert" hidden></div>
@@ -41,14 +38,17 @@
   <div id="welcome" hidden>
    <div class="sample" aria-hidden="true"><div class="binding clay"></div><div class="binding moss"><i>Notes</i></div></div>
    <h2>Первая тетрадь</h2>
-   <p>Создай тетрадь или сразу переходи к захвату. Снимки сохранятся на компьютере. Текст можно получить позже для выбранных страниц.</p>
-   <button id="firstScan"><svg><use href="#camera"/></svg>Перейти к захвату</button>
+   <p>Начни со сканирования. Листы из «Стопки» можно разложить по тетрадям позже.</p>
+   <button id="firstScan"><svg><use href="#camera"/></svg>Сканировать</button>
   </div>
   <div id="recent" hidden><h2>Последние сканы</h2><div class="tiles" id="latest"></div></div>
  </section>
  <section id="pages" hidden>
-  <div class="heading"><h1 id="bookTitle">Страницы</h1><button id="editBook">Настроить тетрадь</button></div>
-  <select id="bookFilter" aria-label="Показать тетрадь"></select>
+  <div class="heading">
+   <div id="bookCover" hidden></div><h1 id="bookTitle">Стопка</h1>
+   <button id="uncover" hidden>Вернуть обложку в листы</button>
+   <button id="editBook">Настроить тетрадь</button>
+  </div>
   <div class="filters" role="group" aria-label="Состояние">
    <button data-state="all">Все</button><button data-state="ready">Не распознано</button>
    <button data-state="done">Распознано</button><button data-state="review">Проверить</button>
@@ -57,10 +57,11 @@
   <div id="bulk" hidden>
    <label id="allLabel"><input type="checkbox" id="selectAll"> Выбрать все</label>
    <span id="selectedCount" aria-live="polite"></span>
+   <select id="targetBook" aria-label="Куда перенести" hidden></select>
+   <button id="moveSelected" hidden>Перенести</button>
    <button id="readSelected" class="primary" hidden>Распознать</button>
    <button id="trashSelected" hidden>Удалить</button>
    <button id="restoreSelected" hidden>Восстановить</button>
-   <button id="clearSelected" hidden>Снять выделение</button>
    <button id="stopBatch" hidden>Остановить</button>
    <progress id="batchProgress" aria-label="Распознавание выбранных страниц" hidden></progress>
   </div>
@@ -68,20 +69,11 @@
   <div id="blank" hidden></div><div id="grid" class="tiles"></div>
  </section>
  <section id="capture" hidden>
- <div class="heading"><h1>Захват</h1>
-  <div class="modes" role="group" aria-label="Что в кадре">
-    <button data-mode="auto" aria-pressed="true"><svg><use href="#corners"/></svg>Авто</button>
-    <button data-mode="cover" aria-pressed="false"><svg><use href="#cover"/></svg>Обложка</button>
-    <button data-mode="spread" aria-pressed="false"><svg><use href="#spread"/></svg>Разворот</button>
-    <button data-mode="single" aria-pressed="false"><svg><use href="#single"/></svg>Страница</button>
-  </div>
- </div>
- <div class="destination"><label for="destination">Сохранить в</label><select id="destination"></select>
-  <button id="createHere">＋ Тетрадь</button><span>Выравнивание и контраст · без распознавания</span></div>
+ <div class="heading"><h1>Сканирование</h1></div>
  <div class="workspace">
  <section class="station" aria-label="Камера">
   <div id="stage">
-    <div id="feed" hidden><video autoplay muted playsinline id="video"></video><svg id="guide" aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 1000 1000"><polygon id="quad" points=""/><path id="dots"/></svg></div>
+    <div id="feed" hidden><video autoplay muted playsinline id="video"></video><svg id="guide" aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 1000 1000"><polygon id="quad" points=""/></svg></div>
     <div id="rest">
       <svg class="sketch" viewBox="0 0 344 183" fill="none" aria-hidden="true">
        <g stroke="#8b9d8e" stroke-width="1.75" stroke-linecap="round"><path d="M5 38V14q0-9 9-9h27m262 0h27q9 0 9 9v24M5 145v24q0 9 9 9h27m262 0h27q9 0 9-9v-24"/></g>
@@ -112,33 +104,26 @@
   </div>
   <div class="devices">
     <div class="sources"><svg><use href="#camera"/></svg><select id="source" aria-label="Камера"><option value="">Камера по умолчанию</option></select></div>
-    <label class="toggle"><input id="auto" type="checkbox" checked><span></span>Автосъёмка</label>
   </div>
   <div id="tools" hidden>
     <div class="group">
-      <button id="snap" class="primary" title="Снять вручную (пробел)"><svg><use href="#camera"/></svg>Снять</button>
-      <button id="retake" disabled title="Заменить последний кадр, сохранив оригинал"><svg><use href="#redo"/></svg>Переснять</button>
-      <button id="cornersButton" aria-pressed="false" title="Указать четыре угла вручную"><svg><use href="#corners"/></svg>Углы</button>
-      <button id="rotate" title="Повернуть на 90°" aria-label="Повернуть на 90°"><svg><use href="#turn"/></svg></button>
-      <button id="clip" title="Записать до 20 секунд без звука"><svg><use href="#record"/></svg><span>Видео</span></button>
+      <button id="clip" title="Записать до 20 секунд"><svg><use href="#record"/></svg><span>Видео</span></button>
     </div>
     <button id="finish">Завершить</button>
   </div>
   <div id="message" role="status" hidden></div>
  </section>
  <aside aria-label="Снятые кадры">
-    <div class="sideHead"><h2>Серия</h2><span id="count">0</span></div>
     <div id="empty">
       <div class="emptyIcon"><svg viewBox="0 0 72 58" fill="none" aria-hidden="true"><rect x="8" y="11" width="43" height="32" rx="5" transform="rotate(-12 8 11)" stroke="#8caa96" fill="#e7eee6" stroke-width="1.6"/><rect x="19" y="15" width="45" height="33" rx="5" transform="rotate(7 19 15)" stroke="#618872" fill="#f6f8f1" stroke-width="1.6"/><path d="m28 26 24 3m-25 3 24 3m-25 3 13 1" stroke="#8caa96" stroke-linecap="round" stroke-width="2"/></svg></div>
       <strong>Здесь появятся страницы</strong>
-      <p id="emptyHint">Открой фото или сними страницу камерой. Задержи разворот на секунду, затем листай дальше.</p>
+      <p id="emptyHint">Когда появится миниатюра, можно перелистывать.</p>
     </div>
     <div id="items"></div>
-    <div class="totals"><span id="total">Страниц</span><b id="nPages">0</b></div>
-    <button id="browse" hidden>Открыть страницы</button>
+    <div class="totals" hidden><span id="total">Листов</span><b id="nPages">0</b></div>
+    <button id="browse" hidden>Открыть стопку</button>
  </aside>
  </div>
- <footer><span id="path">Оригиналы и страницы сохраняются в <code>var/sessions/</code></span><span id="detail">Видео записывается без звука</span></footer>
  </section>
 </main>
 <dialog id="preferences" aria-labelledby="prefTitle">
@@ -194,25 +179,47 @@
    </div>
   </div>
   <p id="noPage"></p>
-  <details id="organize"><summary>Правка</summary>
-   <div id="fixBox">
-    <select id="turns" aria-label="Поворот"><option value="auto">Найти верх</option><option value="1">90° влево</option><option value="3">90° вправо</option><option value="2">180°</option><option value="0">Без поворота</option></select>
-    <select id="layoutMode" aria-label="Разделение"><option value="auto">Авто · A5</option><option value="single">Один лист</option><option value="spread">Две страницы</option></select>
-    <p>Правка всего кадра. Исходник и прежние ответы останутся на диске.</p>
-    <button id="fixLayout">Применить</button>
+  <div id="organize" hidden>
+   <form id="numberForm">
+    <label for="paperNumber">Номер на листе</label>
+    <input id="paperNumber" type="text" inputmode="numeric" pattern="[0-9]{1,6}" maxlength="6" placeholder="—" autocomplete="off">
+    <button id="saveNumber" hidden>Сохранить</button>
+   </form>
+   <div class="leafActions">
+    <button id="correct">Коррекция</button>
+    <button id="makeCover">Сделать обложкой</button>
+    <button id="previous" hidden>Предыдущие версии</button>
    </div>
-   <p>Тетрадь для всего кадра</p>
-   <select id="moveTo" aria-label="Куда перенести"></select><button id="moveFrame">Перенести</button></details>
+   <div id="leafMessage" role="status"></div>
+  </div>
  </div>
+</dialog>
+<dialog id="correction" aria-labelledby="correctTitle">
+ <div class="dialogHead"><h2 id="correctTitle">Коррекция</h2></div>
+ <div id="fixBox">
+  <select id="layoutMode" aria-label="Что изменить">
+   <option value="leaf">Этот лист</option>
+   <option value="single">Весь кадр в один лист</option>
+   <option value="spread">Разделить на два листа</option>
+  </select>
+  <button id="turnLeft" aria-label="Повернуть влево">↶ Влево</button>
+  <button id="turnRight" aria-label="Повернуть вправо">↷ Вправо</button>
+  <button id="align">Выровнять</button>
+ </div>
+ <div id="previewImages"></div>
+ <p id="splitHint" hidden>Прежние листы с номерами и текстом останутся в истории. Новые появятся в стопке без распознавания.</p>
+ <div role="status" id="previewState"></div>
+ <div class="rowActions"><button id="cancelFix">Отменить</button><button id="fixLayout" class="primary" disabled>Сохранить</button></div>
+</dialog>
+<dialog id="versions" aria-labelledby="versionsTitle">
+ <div class="dialogHead"><h2 id="versionsTitle">Предыдущие версии</h2><button id="closeVersions">Закрыть</button></div>
+ <select id="versionIndex" aria-label="Версия кадра"></select>
+ <div id="versionPages"></div>
 </dialog>
 <dialog id="photoDialog" aria-labelledby="photoHeading">
  <div class="dialogHead"><strong id="photoHeading">Подготовка фото</strong>
   <button id="discardPhoto" aria-label="Закрыть фото"><svg><use href="#cross"/></svg></button></div>
  <div class="photoTools">
-  <div class="modes" role="group" aria-label="Формат фото">
-    <button id="photoSingle" aria-pressed="false"><svg><use href="#single"/></svg>Страница</button>
-    <button id="photoSpread" aria-pressed="false"><svg><use href="#spread"/></svg>Разворот</button>
-  </div>
   <button id="turnPhoto" aria-label="Повернуть фото"><svg><use href="#turn"/></svg></button>
  </div>
  <div class="photoArea">
@@ -225,10 +232,9 @@
  </div>
  <div class="photoTools">
   <button id="photoAuto">Найденные углы</button>
-  <button id="photoManual" aria-pressed="false">Указать 4 угла</button>
   <button id="photoFull">Всё фото</button>
  </div>
  <p id="photoInfo" role="status"></p>
- <div class="photoBottom"><span>На компьютере · без распознавания</span><button class="primary" id="preparePhoto" disabled>Подготовить</button></div>
+ <div class="photoBottom"><button class="primary" id="preparePhoto" disabled>В стопку</button></div>
 </dialog>
 </body></html>

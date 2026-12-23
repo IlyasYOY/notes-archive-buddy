@@ -179,6 +179,8 @@ def main(handwriting=False, native_rate=False):
                 page.locator("#clip").click()
             expect(page.locator("#message")).to_contain_text("Ролик сохранён", timeout=15_000)
             page.screenshot(path=out / "series.png")
+            page.locator("#finish").click()
+            expect(page.locator("#lead")).to_have_text("Сканирование завершено")
             page.locator(".shot").first.click()
             expect(page.locator("#inspect")).to_be_visible()
             expect(page.locator("#views button")).to_have_count(2)
@@ -204,10 +206,8 @@ def main(handwriting=False, native_rate=False):
             page.locator("#large").click()
             expect(page.locator("#large")).to_have_class("large")
             page.locator("#close").click()
-            page.locator("#finish").click()
-            expect(page.locator("#lead")).to_have_text("Серия завершена")
             assert page.evaluate("window.testTrack.readyState==='ended'")
-            sid = page.locator("#path").inner_text().strip("/").split("/")[-1]
+            sid = page.evaluate("activeId")
             folder = recordings / sid
             stored = load(folder / "session.json")
             assert stored["closed"] and stored["pages"] == 10 and len(stored["items"]) == 5
@@ -223,21 +223,11 @@ def main(handwriting=False, native_rate=False):
             page.keyboard.press("Escape")
             page.set_viewport_size({"width": 390, "height": 844})
             page.screenshot(path=out / "mobile.png", full_page=True)
-            page.locator("#auto").uncheck()
+            expect(
+                page.locator("#auto,#snap,#retake,#cornersButton,[data-mode],#destination")
+            ).to_have_count(0)
             page.locator("#start").click()
-            expect(page.locator("#hint")).to_contain_text("пробел", timeout=10_000)
-            page.locator("#snap").click()
-            expect(page.locator("#count")).to_have_text("1")
-            page.locator("#retake").click()
-            expect(page.locator("#shot002")).to_have_count(1)
-            expect(page.locator("#count")).to_have_text("1")
-            page.locator("#rotate").click()
-            expect(page.locator("#size")).to_have_text(
-                "1080 × 1920" if handwriting else "720 × 1280"
-            )
-            page.locator("#cornersButton").click()
-            expect(page.locator("#hint")).to_contain_text("четыре угла")
-            page.keyboard.press("Escape")
+            expect(page.locator("#live")).to_be_visible()
             page.evaluate(
                 "document.querySelector('#video').srcObject.getVideoTracks()[0].dispatchEvent(new Event('ended'))"
             )
@@ -259,9 +249,7 @@ def main(handwriting=False, native_rate=False):
             print(
                 f"Chrome · 5 разворотов, 10 страниц, из видео повторно извлечено {len(recovered.active)}"
             )
-            print(
-                "Просмотр, поворот, ручная съёмка, повтор, отключение и отказ в доступе проверены."
-            )
+            print("Просмотр, автосъёмка, повтор, отключение и отказ в доступе проверены.")
         finally:
             if not page.is_closed():
                 print(

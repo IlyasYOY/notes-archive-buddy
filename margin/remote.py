@@ -65,6 +65,15 @@ PROMPT = """Расшифруй рукопись на одной странице
 верни только <empty>."""
 
 
+# A short header keeps plain Markdown usable even when the response is truncated.
+METADATA = """
+Формат ответа для приложения. Первой строкой напиши NAB|номер|тип, затем с новой строки
+сам Markdown или <empty>. Вместо номера поставь ? при малейшем сомнении. Бери только
+чёткий номер самой страницы из поля листа, от 1 до 6 цифр. Даты, пункты списка,
+ссылки и номера в оглавлении не подходят. Тип — cover для явной обложки, иначе page.
+Примеры первой строки: NAB|67|page или NAB|?|cover."""
+
+
 class RemoteError(Exception):
     """Only these messages, never provider payloads, can reach the interface."""
 
@@ -86,7 +95,7 @@ def request_body(model, image, instructions=PROMPT, *, effort="medium", fast=Fal
         "service_tier": "fast" if fast else "default",
         "max_output_tokens": MAX_OUTPUT,
         "reasoning": {"effort": effort},
-        "instructions": instructions,
+        "instructions": instructions + "\n" + METADATA,
         "input": [
             {
                 "role": "user",
@@ -180,7 +189,19 @@ def response_text(data, model, *, fast=False):
         ) from None
     # The provider can downgrade a Fast request to Standard and bill the lower rate.
     tier = data.get("service_tier") or ("fast" if fast else "default")
+    header, separator, body = text.partition("\n")
+    number = None
+    cover = False
+    if separator and header.startswith("NAB|"):
+        text = body
+        match = re.fullmatch(r"NAB\|([0-9]{1,6}|\?)\|(page|cover)", header.strip())
+        if match and not partial:
+            cover = match[2] == "cover"
+            if match[1] != "?" and not cover:
+                number = match[1]
     return dict(
+        pageNumber=number,
+        coverHint=cover,
         serviceTier=tier,
         text="" if text.strip() == EMPTY else text,
         model=model,

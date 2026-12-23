@@ -1,5 +1,6 @@
 """Reproduce a sparse spread, a side grip and a partial document without using private photos."""
 
+import cv2 as cv
 import numpy as np
 import pytest
 
@@ -66,3 +67,31 @@ def test_generated_draft_cannot_populate_fields():
         "topicCandidate": None,
         "notebook": None,
     }
+
+
+@pytest.mark.parametrize("label", [True, False])
+def test_auto_dark_cover_needs_visible_sharp_edges(tmp_path, label):
+    frame = np.full((800, 1100, 3), 220, np.uint8)
+    frame[65:735, 310:790] = [79, 63, 49]
+    if label:
+        frame[245:335, 450:650] = 225
+        cv.putText(frame, "Notes", (470, 300), cv.FONT_HERSHEY_SIMPLEX, 1, (25, 25, 25), 2)
+    session = Session(tmp_path)
+    for i, invalid in enumerate((frame[:, 350:750], cv.GaussianBlur(frame, (41, 41), 6))):
+        for t in (0, 0.4, 0.8):
+            assert not session.feed(invalid, t=i + t, mode="auto")["item"]
+    assert not session.items and not list(session.path.glob("*/original.*"))
+    for t in (2, 2.4, 2.8):
+        result = session.feed(frame, t=t, mode="auto")
+    assert result["item"]["mode"] == "single"
+    assert (session.path / "001" / "single-scan.png").exists()
+    assert session.finish(3)["pages"] == 1
+
+
+def test_deskew_keeps_all_margins():
+    page = np.full((670, 480, 3), 250, np.uint8)
+    for y in range(80, 600, 40):
+        cv.line(page, (35, y), (440, y + 20), (30, 30, 30), 2)
+    fixed = vision.deskew(page)
+    assert fixed.shape[0] > 670 and fixed.shape[1] > 480
+    assert np.count_nonzero(fixed[:, :, 0] < 100, axis=1).max() > 300

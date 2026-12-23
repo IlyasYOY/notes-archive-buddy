@@ -8,9 +8,8 @@ const canvas = document.createElement("canvas");
 let encoder;
 let canEncode = typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" && typeof VideoFrame !== "undefined";
 const ctx = canvas.getContext("2d", {alpha:false, willReadFrequently:true});
-const labels = {cover:"Обложка", spread:"Разворот", single:"Страница"};
-const target = {auto:"Покажи страницу или разворот",cover:"Помести обложку целиком в кадр", spread:"Помести разворот целиком в кадр",
-                single:"Помести страницу целиком в кадр"};
+const mode="auto", rotation=0;
+const leafTitle=number=>number ? "Страница "+number : "Лист";
 const errors = {
   NotAllowedError: "Доступ закрыт. Разреши камеру для этой страницы в браузере и в настройках конфиденциальности macOS.",
   NotFoundError: "Камеры нет в списке устройств. Подключи её и повтори попытку.",
@@ -18,10 +17,10 @@ const errors = {
   OverconstrainedError: "Камера не поддерживает выбранный режим. Выбери другой источник.",
   AbortError: "Браузер прервал подключение камеры.",
 };
-let stream = null, mode = "auto", rotation = 0, running = false, busy = false;
+let stream = null, running = false, busy = false;
 let watchdog, lastFrame = 0;
-let activeId, timer, nextVideoFrame, pending, recording, recordTimer, recordDone, corners, picking = false;
-let action = null, selected = "", recentMode, savedCount = 0, failures = 0;
+let activeId, timer, nextVideoFrame, pending, recording, recordTimer, recordDone;
+let selected = "", savedCount = 0, failures = 0;
 let previewURL = null, imageVersion = 0, currentView = null;
 
 async function api(command, payload = {}, headers = {}, keepalive = false) {
@@ -30,7 +29,7 @@ async function api(command, payload = {}, headers = {}, keepalive = false) {
     method:"POST", body, keepalive, cache:"no-store", credentials:"omit",
     headers:{"X-Margin":key, "X-Client":client, ...headers},
     signal: keepalive ? undefined : AbortSignal.timeout(command === "model/confirm" ? 190000 :
-      ["settings","key-status"].includes(command) ? 65000 : command === "read" ? 125000 : ["photo","prepare","layout"].includes(command) ? 55000 :
+      ["settings","key-status"].includes(command) ? 65000 : command === "read" ? 125000 : ["photo","prepare","layout","preview-layout","previous"].includes(command) ? 55000 :
       command === "clip" ? 30000 : 12000),
   });
   if (!response.ok) {
@@ -68,18 +67,9 @@ async function devices() {
   if (selected && list.some(d => d.deviceId === selected)) $("source").value = selected;
 }
 
-
-
 function controls() {
-  $("retake").disabled = !running || !savedCount || (mode!=="auto" && recentMode!==mode) || picking || Boolean(action);
-  $("snap").disabled = !running || picking || Boolean(action);
-  $("cornersButton").setAttribute("aria-pressed", String(Boolean(corners)));
-  $("cornersButton").disabled = Boolean(recording);
-  $("rotate").disabled = Boolean(recording) || picking;
-  $("clip").disabled = picking || !window.MediaRecorder || Boolean(recordDone && !recording);
-  for (const button of document.querySelectorAll("[data-mode]")) button.disabled=Boolean(recording);
+  $("clip").disabled = !window.MediaRecorder || Boolean(recordDone && !recording);
   $("stage").classList.toggle("active",running);
-  $("feed").classList.toggle("pick",picking);
   $("start").disabled = busy;
   $("openPhoto").disabled=busy || running;
   $("start").querySelector("span").textContent = busy ? "Подключаю…" : "Включить камеру";
@@ -88,20 +78,6 @@ function controls() {
   $("rest").hidden = running;
   if (!running) $("progress").hidden = true;
   if (window.archiveReady) library.lock();
-}
-
-function showMode(next) {
-  mode = next;
-  for (const button of document.querySelectorAll("[data-mode]"))
-    button.setAttribute("aria-pressed",String(button.dataset.mode === next));
-  $("lead").textContent = target[mode];
-  $("sub").textContent = mode==="cover" ? "Если на обложке мало деталей, нажми «Снять»." :
-      "Оставь немного места вокруг краёв бумаги.";
-  $("emptyHint").textContent = $("auto").checked
-    ? "Удерживай тетрадь неподвижно до отметки о сохранении, затем листай дальше."
-    : "Нажми «Снять» или пробел, когда захочешь сохранить кадр.";
-  clearCorners();
-  if (running) hint(target[next]);
 }
 
 function layout() {
@@ -119,14 +95,6 @@ function layout() {
   $("size").textContent = w+" × "+h;
 }
 
-function clearCorners() {
-  corners = null;
-  picking = false;
-  $("dots").setAttribute("d","");
-  $("quad").setAttribute("points","");
-  controls();
-}
-
 function release() {
   clearTimeout(timer);
   clearInterval(watchdog);
@@ -135,7 +103,6 @@ function release() {
   video.srcObject = null;
   stream = null;
   running = false;
-  action = null;
 }
 
 async function start() {
@@ -151,7 +118,7 @@ async function start() {
     const options = {width:{ideal:3840},height:{ideal:2160},frameRate:{ideal:30}};
     if (selected) options.deviceId = {exact:selected};
     stream = await navigator.mediaDevices.getUserMedia({video:options,audio:false});
-    if (document.hidden) throw new Error("Вернись в окно захвата и включи камеру заново.");
+    if (document.hidden) throw new Error("Вернись в окно сканирования и включи камеру заново.");
     const track = stream.getVideoTracks()[0];
     track.addEventListener("ended",()=>{ if (running) finish("Камера отключена. Проверь кабель или выбери другой источник."); });
     const props = track.getSettings();
@@ -160,20 +127,18 @@ async function start() {
     await video.play();
     if (video.videoWidth*video.videoHeight > 12600000)
       throw new Error("Выбери источник с разрешением до 4K.");
-    const info = await api("start",{...props,label:track.label,rotation,book:$("destination").value});
+    const info = await api("start",{...props,label:track.label,rotation});
     if (document.hidden || track.readyState !== "live") throw new Error("Камера недоступна. Попробуй ещё раз.");
     activeId = info.id;
     $("items").replaceChildren();
-    $("path").textContent = "Серия · var/sessions/"+activeId+"/";
-    $("detail").textContent = "Пробел — снять вручную";
     $("empty").hidden = false;
-    $("count").textContent = $("nPages").textContent = "0";
-    recentMode = null;
     savedCount = failures = 0;
     running = true;
-    clearCorners();
+    $("quad").setAttribute("points","");
+    $("nPages").parentElement.hidden=true;
+    controls();
     layout();
-    hint(target[mode]);
+    hint("Покажи лист целиком");
     devices().catch(()=>{});
     lastFrame=performance.now();
     watchdog=setInterval(()=>{
@@ -206,19 +171,15 @@ async function finish(problem = "") {
     canvas.width=canvas.height=1;
     await waitClip;
     const summary = await api("end");
-    const note = summary.review ? " Проверь кадры с пометкой о пересъёмке." : "";
-    $("lead").textContent = "Серия завершена";
-    library.refresh();
-    $("sub").textContent = "Кадров "+summary.captures+" · страниц "+summary.pages+" · видео "+summary.clips;
-    $("detail").textContent = "Камера выключена";
-    if (summary.warnings) {
-      message((problem ? problem+" " : "")+"Проверь последовательность. Были нечёткие или неполные кадры. "+note,true);
-    } else message(problem || (summary.captures ? "Серия сохранена на диске."+note : "Камера выключена."),Boolean(problem || note));
+    $("lead").textContent = "Сканирование завершено";
+    $("sub").textContent = summary.pages ? "Добавлено в стопку · "+summary.pages : "Камера выключена";
+    message(problem, Boolean(problem));
   } catch (error) {
     message(readable(error),true);
   } finally {
     busy = false;
     controls();
+    await library.refresh();
   }
 }
 
@@ -259,102 +220,79 @@ async function jpeg() {
     b=>b ? resolve(b) : reject(new Error("Не удалось получить кадр.")),"image/jpeg",.97));
 }
 
-function captureTile(shot,session,side,number,access=null) {
+function captureTile(shot,session,side,access=null) {
   const button=document.createElement("button");
   button.className="shot"+(shot.review?" warn":"");
   const img=document.createElement("img");
   img.alt="";
   const title=document.createElement("span");
-  title.textContent=side?"Страница "+number:labels[shot.mode];
+  title.textContent=leafTitle(shot.pages[side]?.number);
   const small=document.createElement("small");
-  small.textContent=shot.review?"Проверь кадр":side?"Не распознано":"Сохранено";
-  if(side) small.dataset.pageKey=[session,shot.id,side].join("/");
+  small.textContent=({done:"Распознано",partial:"Частично",empty:"Текста нет"})[shot.pages[side]?.status] || "Не распознано";
   title.append(small);
   button.append(img,title);
+  button.disabled=!access;
   button.onclick=()=>inspect(shot,session,side,access);
   return button;
 }
 
-// Local edits can change the number of pages even after capture has ended.
+function captured(count){
+  $("empty").hidden=Boolean(count);
+  $("nPages").parentElement.hidden=!count;
+  $("nPages").textContent=count;
+  savedCount=count;
+}
+
 function syncCapture({frames,access}) {
   if (running || busy || !activeId) return;
   let count=0;
+  $("items").replaceChildren();
   for (const frame of frames) {
     if (frame.session!==activeId) continue;
-    const row=$("shot"+frame.id);
-    if (!row) continue;
-    const sides=Object.keys(frame.pages);
-    if (frame.version && row.dataset.version!==frame.version) {
-      row.dataset.version=frame.version;
-      row.replaceChildren(...sides.map((side,i)=>{
-        const button=captureTile(frame,activeId,side,count+i+1,access);
-        const img=button.querySelector("img");
-        api("image",{session:activeId,id:frame.id,access,version:frame.version,view:side+"-thumb"})
-          .then(blob=>{
-            if (!img.isConnected) return;
-            const url=URL.createObjectURL(blob);
-            img.onload=img.onerror=()=>URL.revokeObjectURL(url);
-            img.src=url;
-          }).catch(()=>{img.alt="Нет миниатюры";});
-        return button;
-      }));
+    const row=document.createElement("div");
+    for(const [side,page] of Object.entries(frame.pages)){
+      if(page.trashed || page.cover || page.book!=="inbox") continue;
+      const button=captureTile(frame,activeId,side,access);
+      const img=button.querySelector("img");
+      api("image",{session:activeId,id:frame.id,access,version:frame.version,view:page.thumb?side+"-thumb":"preview"})
+        .then(blob=>{
+          if (!img.isConnected) return;
+          const url=URL.createObjectURL(blob);
+          img.onload=img.onerror=()=>URL.revokeObjectURL(url);
+          img.src=url;
+        }).catch(()=>{img.alt="Нет миниатюры";});
+      row.append(button);
+      count++;
     }
-    if (sides.length) {
-      for (const [i,button] of [...row.querySelectorAll(".shot")].entries()) {
-        button.hidden=Boolean(frame.pages[sides[i]]?.trashed);
-        if(!button.hidden) button.querySelector("span").firstChild.textContent="Страница "+(++count);
-      }
-    }
+    if(row.childElementCount) $("items").prepend(row);
   }
-  $("nPages").textContent=count;
+  captured(count);
 }
 
 function remember(data) {
-  const shot = data.item;
-  if (shot.mode!=="cover" && !Object.keys(data.thumbnails).length) return;
-  if (shot.replaces) $("shot"+shot.replaces)?.remove();
   const row=document.createElement("div");
-  row.id="shot"+shot.id;
-  const entries=Object.entries(data.thumbnails);
-  if(!entries.length) entries.push(["",data.thumbnail]);
-  entries.forEach(([side,src],i)=>{
-    const button=captureTile(shot,data.id,side,data.pages-entries.length+i+1);
+  for(const [side,src] of Object.entries(data.thumbnails)){
+    const button=captureTile(data.item,data.id,side);
     button.querySelector("img").src="data:image/jpeg;base64,"+src;
     row.append(button);
-  });
+  }
+  if(!row.childElementCount) return;
   $("items").prepend(row);
   $("items").scrollTop = 0;
-  $("empty").hidden = true;
-  savedCount = data.captures;
-  $("count").textContent = savedCount;
-  $("nPages").textContent = data.pages;
-  recentMode = shot.mode;
-  $("browse").dataset.book=$("destination").value;
+  captured(data.pages);
   controls();
 }
 
 async function sendFrame() {
-  const frameAngle = rotation, frameMode = mode;
   const blob = await jpeg();
-  if (!running || !blob || picking || frameAngle!==rotation || frameMode!==mode) return;
-  const request = action || ($("auto").checked ? "auto" : "preview");
-  const opts = {"X-Mode":mode,"X-Action":request,"X-Rotation":String(rotation)};
-  if (corners) opts["X-Corners"]=JSON.stringify(corners);
-  action = null;
-  const result = await api("frame",blob,opts);
+  if (!running || !blob) return;
+  const result = await api("frame",blob);
   failures=0;
   if (result.item) {
     remember(result);
-    if (result.item.mode==="cover" && mode==="cover" && request!=="retake" && !recording) {
-      showMode("auto");
-      hint("Обложка сохранена. Раскрой тетрадь","ok");
-      message("Включено автоопределение формата. Для пересъёмки обложки выбери её снова.");
-    }
+    message();
   }
-  if (!running || picking || mode!==opts["X-Mode"]) return;
-  if (!result.item && ["manual","retake"].includes(request)) {
-    message(result.status==="repeat"?result.hint:"Кадр не сохранён. "+result.hint,true);
-  } else if (result.item) message();
+  if (!running) return;
   const ok = ["duplicate","saved"].includes(result.status);
   const blocked = ["edges","small","partial","clipped","hand","dark","blur","review","plain"].includes(result.status);
   $("quad").setAttribute("points",(result.outline||[]).map(p=>p.map(v=>v*1000).join(",")).join(" "));
@@ -368,15 +306,13 @@ async function loop() {
   if (!running) return;
   const started = performance.now();
   lastFrame = started;
-  if (!picking && !$("inspect").open && video.readyState>=2) {
+  if (!$("inspect").open && video.readyState>=2) {
     pending = sendFrame().catch(err=>{
       failures++;
       message(readable(err),true);
-      action = null;
     });
     await pending;
     controls();
-    if (failures && corners) clearCorners();
     if (failures>=3) { finish("Нет связи с Notes Archive Buddy. Проверь локальный сервер."); return; }
   }
   if (!running) return;
@@ -395,8 +331,8 @@ async function loop() {
 async function inspect(shot,session,side="",access=null) {
   library.organize(shot,session,access,side);
   if(!side && shot.pages.single) side="single";
-  const part=side?"Страница":"";
-  $("caption").textContent=part ? (shot.number?"Страница "+shot.number:"Страница") : labels[shot.mode];
+  const part=Boolean(side);
+  $("caption").textContent=leafTitle(shot.pages[side]?.number);
   $("views").replaceChildren();
   $("inspect").showModal();
   const views={original:"Оригинал"};
@@ -415,9 +351,7 @@ async function inspect(shot,session,side="",access=null) {
       try {
         const isPage=part && view==="corrected";
         const variant=isPage ? (shot.pages[side].scan===false ? side : side+"-scan") : view;
-        $("noPage").textContent=part ? "" :
-          shot.mode==="cover" ? "Обложка сохранена на компьютере." :
-          "Разворот сохранён. Для распознавания выбери одну страницу в разделе «Страницы».";
+        $("noPage").textContent="";
         const image=await api("image",{session,id:shot.id,view:variant,access,version:shot.version});
         if (version!==imageVersion) return;
         currentView={session,id:shot.id,view:variant,access,version:shot.version};
@@ -484,34 +418,11 @@ function stopClip() {
 
 $("start").onclick=start;
 $("finish").onclick=()=>finish();
-$("auto").onchange=()=>showMode(mode);
-$("snap").onclick=()=>{action="manual"; controls();};
-$("retake").onclick=()=>{action="retake"; controls();};
-$("rotate").onclick=()=>{rotation=(rotation+90)%360;clearCorners();layout();};
 $("clip").onclick=()=>recording?stopClip():startClip();
-$("cornersButton").onclick=()=>{
-  if (corners) {clearCorners(); message(); return;}
-  corners=[];
-  picking=true;
-  $("quad").setAttribute("points","");
-  hint("Отметь четыре угла бумаги · 0 из 4");
-  controls();
-};
-$("feed").addEventListener("click",event=>{
-  if (!picking) return;
-  const box=$("guide").getBoundingClientRect();
-  const x=(event.clientX-box.left)/box.width,y=(event.clientY-box.top)/box.height;
-  if (Math.min(x,y)<0 || Math.max(x,y)>1) return;
-  corners.push([x,y]);
-  $("dots").setAttribute("d",corners.map(([a,b])=>"M"+(a*1000)+" "+(b*1000)+"h1").join(" "));
-  hint("Отметь четыре угла бумаги · "+corners.length+" из 4");
-  if (corners.length===4) {picking=false;controls();message("Углы закреплены. Перед перемещением тетради сбрось их кнопкой «Углы».");}
-});
 $("source").onchange=async()=>{
   selected=$("source").value;
-  if (running) await finish("Источник изменён. Нажми «Включить камеру», чтобы начать новую серию.");
+  if (running) await finish("Источник изменён. Нажми «Включить камеру», чтобы продолжить.");
 };
-for (const button of document.querySelectorAll("[data-mode]")) button.onclick=()=>showMode(button.dataset.mode);
 $("large").onclick=()=>$("large").classList.toggle("large");
 $("close").onclick=closeInspect;
 $("inspect").oncancel=event=>{event.preventDefault(); closeInspect();};
@@ -527,14 +438,6 @@ function closeInspect() {
   $("inspect").close();
   if (!running) library.refresh();
 }
-document.addEventListener("keydown",event=>{
-  if (event.code==="Escape" && corners && !$("inspect").open) {clearCorners(); message();}
-  if (event.code==="Space" && !event.repeat && running && !$("inspect").open &&
-      !["BUTTON","SELECT","INPUT"].includes(event.target.tagName)) {
-    event.preventDefault();
-    $("snap").click();
-  }
-});
 document.addEventListener("visibilitychange",()=>{if (document.hidden && running) finish();});
 window.addEventListener("pagehide",()=>{
   if (running) {
