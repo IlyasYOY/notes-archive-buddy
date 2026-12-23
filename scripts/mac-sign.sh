@@ -7,6 +7,9 @@ out=.build/macos
 work=$(mktemp -d)
 keychain="$work/signing.keychain-db"
 cleanup() {
+  if [[ -f "$work/search-list" ]]; then
+    security list-keychains -d user -s "${previous[@]}"
+  fi
   security delete-keychain "$keychain" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
@@ -20,14 +23,27 @@ printf %s "$MAC_P12_BASE64" | base64 -D > "$work/backup.p12"
 "$ssl" pkcs12 -in "$work/backup.p12" -passin env:MAC_SIGNING_PASSWORD -nocerts -passout env:MAC_SIGNING_PASSWORD -out "$work/key.pem"
 "$ssl" pkcs12 -export -macalg sha1 -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -in "$work/cert.pem" -inkey "$work/key.pem" -passin env:MAC_SIGNING_PASSWORD -passout env:IMPORT_PASS -out "$work/import.p12"
 unset MAC_SIGNING_PASSWORD MAC_P12_BASE64
+# Hosted macOS runners do not automatically search custom keychains.
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  previous=()
+  while IFS= read -r path; do
+    previous+=("$path")
+  done < <(security list-keychains -d user | sed -E 's/^[[:space:]]*"//;s/"$//')
+  touch "$work/search-list"
+fi
 security create-keychain -p "$IMPORT_PASS" "$keychain"
+if [[ -f "$work/search-list" ]]; then
+  security list-keychains -d user -s "$keychain" "${previous[@]}"
+fi
 security unlock-keychain -p "$IMPORT_PASS" "$keychain"
 security import "$work/import.p12" -k "$keychain" -P "$IMPORT_PASS" -T /usr/bin/codesign
 rm -f "$work/import.p12"
-security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$IMPORT_PASS" "$keychain" >/dev/null
+echo "Grant signing access in temporary keychain"
+security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$IMPORT_PASS" "$keychain" >/dev/null
 unset IMPORT_PASS
 ditto -x -k "$out/unsigned.zip" "$work"
 app="$work/Notes Archive Buddy.app"
+echo "Sign application"
 codesign --force --deep --timestamp=none --keychain "$keychain" --sign 'Notes Archive Buddy Local Signing' "$app"
 codesign --verify --strict --deep "$app"
 codesign --display --extract-certificates="$work/cert" "$app"
