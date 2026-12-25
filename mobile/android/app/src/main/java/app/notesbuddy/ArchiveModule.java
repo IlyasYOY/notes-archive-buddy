@@ -133,6 +133,13 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
   }
 
   @ReactMethod
+  public void prepareScan(String name, ReadableArray outline, Promise p) {
+    double[] expected = new double[8];
+    for (int i = 0; i < 8; i++) expected[i] = outline.getDouble(i);
+    run(p, () -> new JSONArray(vision.prepare(store.file(name), false, -1, -1, false, expected)).toString());
+  }
+
+  @ReactMethod
   public void prepare(String name, boolean full, int turns, int split, boolean correct, Promise p) {
     run(p, () -> new JSONArray(vision.prepare(store.file(name), full, turns, split, correct)).toString());
   }

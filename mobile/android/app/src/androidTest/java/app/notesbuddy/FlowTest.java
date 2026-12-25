@@ -29,15 +29,18 @@ public class FlowTest {
   }
 
   void click(String label) {
-    UiObject2 target = waitFor(By.desc(label));
-    phone.wait(Until.gone(By.clazz("android.widget.ProgressBar")), 8000);
-    target.click();
+    // RN can replace the view while the preview or navigation is settling.
+    // Look up the button again after the busy overlay and layout are gone.
+    waitFor(By.desc(label));
+    phone.waitForIdle(1200);
+    assertTrue(phone.wait(Until.gone(By.clazz("android.widget.ProgressBar")), 8000));
+    waitFor(By.desc(label).enabled(true)).click();
   }
 
   private byte[] signature(File file) {
     try (Vision.Pool p = new Vision.Pool()) {
       var gray = p.keep(org.opencv.imgcodecs.Imgcodecs.imread(file.getPath(), 0));
-      return Scanner.signature(Vision.warp(gray, Vision.outline(gray), p), p);
+      return ScanGate.signature(Vision.warp(gray, Vision.outline(gray), p), p);
     }
   }
 
@@ -59,8 +62,31 @@ public class FlowTest {
     List<String> sheets = vision.prepare(source, false, -1, -1, false);
     assertEquals(2, sheets.size());
     assertFalse(sheets.get(0).equals(sheets.get(1)));
+    // Rotate the actual camera frame, including its background. A turn
+    // must not reverse reading order or change the number of outputs.
+    try (Vision.Pool p = new Vision.Pool()) {
+      var original = p.keep(org.opencv.imgcodecs.Imgcodecs.imread(source.getPath()));
+      File rotated = store.file(UUID.randomUUID() + ".png");
+      for (int k = 1; k <= 3; k++) {
+        assertTrue(org.opencv.imgcodecs.Imgcodecs.imwrite(rotated.getPath(), Vision.turn(original, k, p)));
+        var result = vision.prepare(rotated, false, -1, -1, false);
+        assertEquals("rotation " + k, 2, result.size());
+        for (int side = 0; side < 2; side++) {
+          var expected = p.keep(
+            org.opencv.imgcodecs.Imgcodecs.imread(store.file(sheets.get(side)).getPath(), 0)
+          );
+          var actual = p.keep(
+            org.opencv.imgcodecs.Imgcodecs.imread(store.file(result.get(side)).getPath(), 0)
+          );
+          assertTrue(
+            "reading order " + k + " side " + side,
+            ScanGate.similar(ScanGate.signature(expected, p), ScanGate.signature(actual, p))
+          );
+        }
+      }
+    }
     byte[] prior = signature(source);
-    assertTrue(Scanner.similar(prior, prior));
+    assertTrue(ScanGate.similar(prior, prior));
     for (int n = 1; n <= 4; n++) {
       try (
         var input = instr.getContext().getAssets().open("spread" + n + ".jpg");
@@ -69,7 +95,7 @@ public class FlowTest {
         Store.copy(input, dest, 32000000);
       }
       byte[] next = signature(source);
-      assertFalse("duplicate " + n, Scanner.similar(prior, next));
+      assertFalse("duplicate " + n, ScanGate.similar(prior, next));
       prior = next;
       var sides = vision.prepare(source, false, -1, -1, false);
       assertEquals("spread " + n, 2, sides.size());
@@ -120,7 +146,9 @@ public class FlowTest {
     String mode = InstrumentationRegistry.getArguments().getString("preview");
     org.junit.Assume.assumeTrue(mode != null);
     assertTrue(context.getPackageName().endsWith(".uitest"));
-    String pkg = "app.notesbuddy.preview";
+    String pkg = "true".equals(InstrumentationRegistry.getArguments().getString("release"))
+      ? "app.notesbuddy"
+      : "app.notesbuddy.preview";
     phone.executeShellCommand("am start -W -n " + pkg + "/app.notesbuddy.MainActivity");
     waitFor(By.pkg(pkg).desc("Скан"));
     if ("seed".equals(mode)) {
@@ -132,7 +160,7 @@ public class FlowTest {
         4500
       );
       if (permission != null) permission.click();
-      waitFor(By.text("Можно листать"));
+      waitFor(By.textContains("Можно листать")); // Also matches the shorter prompt in 0.1.4.
       click("В стопку");
     } else click("Стопка 2");
     waitFor(By.desc("Стопка 2"));
@@ -161,8 +189,28 @@ public class FlowTest {
         .getLaunchIntentForPackage(context.getPackageName())
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     );
-    waitFor(By.pkg(context.getPackageName()).desc("Скан")).click();
-    waitFor(By.text("Можно листать"));
+    // Fail the first archive transaction in the disposable test package. The
+    // same sheet must remain eligible after the error, with no false success.
+    waitFor(By.pkg(context.getPackageName()).desc("Скан"));
+    try (var db = context.openOrCreateDatabase("archive.db", 0, null)) {
+      db.execSQL("CREATE TRIGGER fail_scan BEFORE INSERT ON library BEGIN SELECT RAISE(ABORT, 'test'); END");
+      try {
+        db.beginTransaction();
+        try {
+          waitFor(By.pkg(context.getPackageName()).desc("Скан")).click();
+          waitFor(By.text("Обрабатываю…"));
+          waitFor(By.desc("Готово")).click();
+        } finally {
+          db.endTransaction();
+        }
+        waitFor(By.text("Не удалось сохранить снимок"));
+        assertFalse(phone.hasObject(By.textContains("Можно листать")));
+      } finally {
+        db.execSQL("DROP TRIGGER fail_scan");
+      }
+    }
+    waitFor(By.text("Готово. Можно листать дальше"));
+    waitFor(By.text("Уже снято. Можно листать дальше"));
     click("В стопку");
     waitFor(By.desc("Стопка 2"));
     assertEquals(0, calls.get());
@@ -209,13 +257,37 @@ public class FlowTest {
     click("Стопка 2");
     click("Лист 87, Распознано");
     click("Текст");
+    // Both tabs expose the same action at different screen coordinates.
+    waitFor(By.text("## Test Markdown"));
     click("Разделить заново");
+    waitFor(By.text("Коррекция"));
     click("Сохранить");
     waitFor(By.desc("Лист, Без текста"));
     click("Лист, Без текста");
     click("Текст");
     click("История разделения");
     waitFor(By.text("## Test Markdown"));
+    assertEquals(2, calls.get());
+
+    click("Назад");
+    click("Назад");
+    waitFor(By.desc("Стопка 2"));
+    // Hold the second scan in the archive transaction until navigation has
+    // been requested. Neither tap nor Android Back may discard the exposure.
+    try (var db = context.openOrCreateDatabase("archive.db", 0, null)) {
+      db.beginTransaction();
+      try {
+        click("Скан");
+        waitFor(By.text("Обрабатываю…"));
+        waitFor(By.desc("В стопку")).click();
+        phone.pressBack();
+        assertTrue(phone.hasObject(By.text("Обрабатываю…")));
+      } finally {
+        db.endTransaction();
+      }
+    }
+    waitFor(By.desc("Стопка 4"));
+    waitFor(By.desc("Лист, Без текста"));
     assertEquals(2, calls.get());
   }
 }

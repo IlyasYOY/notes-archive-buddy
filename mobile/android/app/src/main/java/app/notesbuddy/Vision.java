@@ -16,6 +16,8 @@ import org.opencv.imgproc.Imgproc;
 
 final class Vision {
 
+  static final int OUTLINE_SIZE = 800;
+
   static {
     if (!OpenCVLoader.initLocal()) throw new IllegalStateException("OpenCV");
   }
@@ -47,41 +49,303 @@ final class Vision {
     }
   }
 
+  // Estimate the usable camera range without letting a single lamp or black
+  // pixel determine the edge and focus thresholds.
+  static int range(Mat gray, Pool p) {
+    Mat sample = p.mat();
+    resize(gray, sample, new Size(80, 60), 0, 0, INTER_AREA);
+    byte[] pixels = new byte[4800];
+    sample.get(0, 0, pixels);
+    int[] hist = new int[256];
+    for (byte b : pixels) hist[b & 255]++;
+    int lo = 0,
+      hi = 255;
+    for (int count = 0; count + hist[lo] < 96; lo++) count += hist[lo];
+    for (int count = 0; count + hist[hi] < 96; hi--) count += hist[hi];
+    return hi - lo;
+  }
+
   static Point[] outline(Mat gray) {
     try (Pool p = new Pool()) {
-      Mat edges = p.mat(),
-        smooth = p.mat(),
-        kernel = p.keep(getStructuringElement(MORPH_RECT, new Size(7, 7)));
+      return outline(gray, range(gray, p));
+    }
+  }
+
+  static Point[] outline(Mat gray, int range) {
+    if (range < 9) return null;
+    try (Pool p = new Pool()) {
+      Mat smooth = p.mat(),
+        mask = p.mat();
       GaussianBlur(gray, smooth, new Size(5, 5), 0);
-      double best = gray.total() * .145;
-      Point[] result = null;
-      for (int pass = 0; pass < 3; pass++) {
-        if (pass == 0) Canny(smooth, edges, 28, 80);
-        else threshold(smooth, edges, 0, 255, THRESH_OTSU | (pass == 1 ? THRESH_BINARY : THRESH_BINARY_INV));
-        morphologyEx(edges, edges, MORPH_CLOSE, kernel);
+      double level = threshold(smooth, mask, 0, 255, THRESH_OTSU);
+      int step = Math.max(2, (int) Math.round(range * .10));
+      Mat close = p.keep(getStructuringElement(MORPH_RECT, new Size(7, 7)));
+      Mat open = p.keep(getStructuringElement(MORPH_ELLIPSE, new Size(17, 17)));
+      Candidates found = new Candidates(gray);
+      // Shadows across paper and bright objects touching the book move the
+      // optimal threshold in opposite directions.
+      for (int offset : new int[] { 0, step, -step }) {
+        threshold(smooth, mask, level + offset, 255, THRESH_BINARY);
+        morphologyEx(mask, mask, MORPH_CLOSE, close);
+        morphologyEx(mask, mask, MORPH_OPEN, open);
+        found.inspect(mask, true);
+      }
+      // Reject small fragments of a larger clipped surface. A verified
+      // crease below is different: both sides of it may be the same paper.
+      if (
+        found.touches &&
+        found.corners != null &&
+        found.best < gray.total() * .45 &&
+        range > 45 &&
+        !paperBoundary(smooth, found.corners)
+      ) {
+        found.corners = null;
+        found.best = gray.total() * .145;
+        found.score = 0;
+      }
+      if (found.touches && found.best < gray.total() * .45) {
+        // A complete page can end at the fold even when its neighbour
+        // extends outside the photo. Only cut on a visible crease.
+        Mat blurred = p.mat();
+        GaussianBlur(gray, blurred, new Size(9, 9), 2);
+        Point[] fold = foldAtMargin(blurred, range, p);
+        if (fold != null) {
+          threshold(smooth, mask, level, 255, THRESH_BINARY);
+          morphologyEx(mask, mask, MORPH_CLOSE, close);
+          morphologyEx(mask, mask, MORPH_OPEN, open);
+          fillConvexPoly(mask, p.keep(new MatOfPoint(fold)), Scalar.all(0));
+          found.inspect(mask, true);
+        }
+      }
+      // Preserve the edge path for dark covers and light desks.
+      Canny(smooth, mask, Math.max(5, range * .13), Math.max(14, range * .38));
+      morphologyEx(mask, mask, MORPH_CLOSE, close);
+      Point[] solid = found.corners;
+      found.inspect(mask, false);
+      if (found.touches && found.corners != solid && !paperBoundary(smooth, found.corners)) {
+        found.corners = solid;
+      }
+      if (found.corners == null && found.touches) {
+        GaussianBlur(gray, smooth, new Size(5, 5), 1.5);
+        found.corners = PageEdges.recover(smooth, p);
+      }
+      if (found.corners == null) return recoverSheet(gray, p);
+      // A global brightness cut can stop halfway across a shaded page.
+      // Replace it only when a larger outline also has four supported sides.
+      if (found.best < gray.total() * .62 && found.score > 0) {
+        Point[] wider = recoverSheet(gray, p);
+        if (wider != null && contourArea(p.keep(new MatOfPoint(wider))) > found.best * 1.26) return wider;
+      }
+      return found.corners;
+    }
+  }
+
+  // A smaller page, heavy perspective or a light desk can defeat the global
+  // threshold. Search at half scale, requiring four supported sides before
+  // accepting the lower area limit. Do not extrapolate beyond the frame.
+  private static Point[] recoverSheet(Mat gray, Pool p) {
+    Mat small = p.mat(),
+      mask = p.mat();
+    resize(gray, small, new Size(), .5, .5, INTER_AREA);
+    GaussianBlur(small, small, new Size(5, 5), 1);
+    byte[] pixels = new byte[(int) small.total()];
+    small.get(0, 0, pixels);
+    Mat kernel = p.keep(getStructuringElement(MORPH_RECT, new Size(7, 7)));
+    double best = 0;
+    Point[] result = null;
+    Mat gradient = p.mat();
+    morphologyEx(small, gradient, MORPH_GRADIENT, p.keep(getStructuringElement(MORPH_RECT, new Size(7, 7))));
+    for (int level : new int[] {
+      -9,
+      -12,
+      -24,
+      -36,
+      -72,
+      0,
+      51,
+      68,
+      85,
+      102,
+      119,
+      136,
+      153,
+      170,
+      187,
+      204,
+      221,
+    }) {
+      if (level == 0) Canny(small, mask, 10, 28);
+      else if (level < 0) threshold(gradient, mask, -level, 255, THRESH_BINARY);
+      else threshold(small, mask, level, 255, THRESH_BINARY);
+      morphologyEx(mask, mask, MORPH_CLOSE, kernel);
+      try (Pool pass = new Pool()) {
         List<MatOfPoint> contours = new ArrayList<>();
-        findContours(edges, contours, p.mat(), RETR_LIST, CHAIN_APPROX_SIMPLE);
+        findContours(mask, contours, pass.mat(), RETR_LIST, CHAIN_APPROX_SIMPLE);
+        for (MatOfPoint c : contours) {
+          pass.keep(c);
+          double area = contourArea(c);
+          if (
+            area < small.total() * (level < -24 ? .035 : .063) || (level >= 0 && area < best * .72)
+          ) continue;
+          Rect r = boundingRect(c);
+          if (
+            r.x < 2 || r.y < 2 || r.x + r.width > small.cols() - 2 || r.y + r.height > small.rows() - 2
+          ) continue;
+          MatOfInt indices = pass.keep(new MatOfInt());
+          convexHull(c, indices);
+          Point[] all = c.toArray();
+          MatOfPoint2f hull = pass.keep(
+            new MatOfPoint2f(
+              Arrays.stream(indices.toArray())
+                .mapToObj(i -> all[i])
+                .toArray(Point[]::new)
+            )
+          );
+          MatOfPoint2f quad = pass.keep(new MatOfPoint2f());
+          approxPolyDP(hull, quad, .037 * arcLength(hull, true), true);
+          Point[] corners = quad.toArray();
+          if (
+            corners.length != 4 ||
+            area < (level < 0 ? .075 : .8) * contourArea(hull) ||
+            contourArea(quad) < small.total() * .07 ||
+            contourArea(quad) < .85 * contourArea(hull)
+          ) continue;
+          Arrays.sort(corners, Comparator.comparingDouble(q -> q.y));
+          if (corners[0].x > corners[1].x) Collections.swap(Arrays.asList(corners), 0, 1);
+          if (corners[2].x < corners[3].x) Collections.swap(Arrays.asList(corners), 2, 3);
+          // Dense ink on a pale sheet can have either polarity against a light desk.
+          boolean textured = level < 0 && area > .72 * contourArea(hull);
+          double score = contourArea(quad) * support(corners, pixels, small.cols(), small.rows(), textured);
+          if (score > best) {
+            best = score;
+            result = corners;
+          }
+        }
+      }
+    }
+    if (result != null) for (Point q : result) {
+      q.x *= 2;
+      q.y *= 2;
+    }
+    return result;
+  }
+
+  private static double support(Point[] q, byte[] img, int w, int h, boolean textured) {
+    int total = 0;
+    for (int i = 0; i < 4; i++) {
+      Point a = q[i],
+        b = q[(i + 1) % 4],
+        c = q[(i + 2) % 4];
+      double length = dist(a, b),
+        ratio = length / dist(b, c);
+      double dx = (b.x - a.x) / length,
+        dy = (b.y - a.y) / length;
+      if (ratio < .37 || ratio > 2.7 || (dx * (c.y - b.y) - dy * (c.x - b.x)) < .63 * dist(b, c)) return 0;
+      int brighter = 0,
+        darker = 0;
+      for (int j = 1; j <= 15; j++) {
+        double x = a.x + (dx * length * j) / 16,
+          y = a.y + (dy * length * j) / 16;
+        // Sample beyond the width of a stroke, including mask dilation.
+        double d = Math.min(12, Math.min(Math.min(x, w - 1 - x), Math.min(y, h - 1 - y)));
+        int u = (int) Math.round(y + d * dx) * w + (int) Math.round(x - d * dy);
+        int v = (int) Math.round(y - d * dx) * w + (int) Math.round(x + d * dy);
+        int diff = (img[u] & 255) - (img[v] & 255);
+        if (diff > (textured ? 5 : 9)) brighter++;
+        if (diff < (textured ? -5 : -9)) darker++;
+      }
+      int hits = Math.max(brighter, darker);
+      if (textured && brighter + darker >= 10) hits = Math.max(hits, 8);
+      if (hits < 8) return 0;
+      total += hits;
+    }
+    return total / 60.;
+  }
+
+  // A printed box on a cropped page can form a closed Canny contour.
+  // Check the surfaces beyond the stroke, on both sides of each edge.
+  private static boolean paperBoundary(Mat gray, Point[] a) {
+    int edges = 0;
+    for (int i = 0; i < 4; i++) {
+      Point u = a[i],
+        v = a[(i + 1) % 4];
+      double dx = v.x - u.x,
+        dy = v.y - u.y,
+        step = 10 / dist(u, v);
+      int hits = 0;
+      for (int j = 1; j < 10; j++) {
+        double x = u.x + (dx * j) / 10.,
+          y = u.y + (dy * j) / 10.;
+        if (x < 11 || x >= gray.cols() - 11 || y < 11 || y >= gray.rows() - 11) continue;
+        double inner = gray.get((int) (y + dx * step), (int) (x - dy * step))[0];
+        double outer = gray.get((int) (y - dx * step), (int) (x + dy * step))[0];
+        if (Math.abs(inner - outer) > 7) hits++;
+      }
+      if (hits < 2) return false;
+      if (hits >= 4) edges++;
+    }
+    return edges >= 2;
+  }
+
+  private static class Candidates {
+
+    final int width, height;
+    double best, score;
+    Point[] corners;
+    boolean touches;
+
+    Candidates(Mat gray) {
+      width = gray.cols();
+      height = gray.rows();
+      best = gray.total() * .145;
+    }
+
+    void inspect(Mat mask, boolean solid) {
+      try (Pool p = new Pool()) {
+        List<MatOfPoint> contours = new ArrayList<>();
+        findContours(mask, contours, p.mat(), solid ? RETR_EXTERNAL : RETR_LIST, CHAIN_APPROX_SIMPLE);
         for (MatOfPoint c : contours) {
           p.keep(c);
-          if (contourArea(c) < best) continue;
-          MatOfPoint hull = p.keep(new MatOfPoint());
-          MatOfInt idx = p.keep(new MatOfInt());
-          convexHull(c, idx);
+          double area = contourArea(c);
+          if (area < Math.max(score * .85, width * height * .12)) continue;
+          Rect box = boundingRect(c);
+          if (box.x < 2 || box.y < 2 || box.x + box.width > width - 2 || box.y + box.height > height - 2) {
+            touches |= solid;
+            continue;
+          }
+          MatOfInt indices = p.keep(new MatOfInt());
+          convexHull(c, indices);
           Point[] all = c.toArray();
-          hull.fromArray(
-            Arrays.stream(idx.toArray())
-              .mapToObj(i -> all[i])
-              .toArray(Point[]::new)
-          );
-          MatOfPoint2f curve = p.keep(new MatOfPoint2f(hull.toArray())),
+          Point[] hull = Arrays.stream(indices.toArray())
+            .mapToObj(i -> all[i])
+            .toArray(Point[]::new);
+          MatOfPoint2f curve = p.keep(new MatOfPoint2f(hull)),
             poly = p.keep(new MatOfPoint2f());
           approxPolyDP(curve, poly, .026 * arcLength(curve, true), true);
-          if (poly.total() != 4) continue;
           Point[] a = poly.toArray();
+          // Keep the measured perspective on skewed sheets with rounded corners.
+          if (a.length != 4 || contourArea(poly) < (solid ? .88 : .94) * contourArea(curve)) {
+            // Rounded corners, fingers and shadows often leave 5–6 vertices.
+            // Require a mostly filled rectangle, never use the frame itself.
+            if (!solid || a.length < 4) continue;
+            RotatedRect rect = minAreaRect(curve);
+            if (area < .78 * rect.size.area() || contourArea(curve) < .84 * rect.size.area()) continue;
+            a = new Point[4];
+            rect.points(a);
+            // With a skewed page the fitted box can protrude past the sensor.
+            // Only use the bounds of an already fully visible contour.
+            if (Arrays.stream(a).anyMatch(q -> q.x < 2 || q.y < 2 || q.x > width - 3 || q.y > height - 3)) {
+              if (area < box.area() * .78) continue;
+              a = new Point[] {
+                box.tl(),
+                new Point(box.br().x - 1, box.y),
+                new Point(box.br().x - 1, box.br().y - 1),
+                new Point(box.x, box.br().y - 1),
+              };
+            }
+          }
           if (
-            Arrays.stream(a).anyMatch(
-              q -> q.x < 3 || q.y < 3 || q.x > gray.cols() - 4 || q.y > gray.rows() - 4
-            )
+            Arrays.stream(a).anyMatch(q -> q.x < 2 || q.y < 2 || q.x > width - 3 || q.y > height - 3)
           ) continue;
           Arrays.sort(a, Comparator.comparingDouble(q -> q.y));
           if (a[0].x > a[1].x) Collections.swap(Arrays.asList(a), 0, 1);
@@ -94,15 +358,73 @@ final class Vision {
             Math.abs(dist(a[2], a[3]) / w - 1) > .42 ||
             Math.abs(dist(a[3], a[0]) / h - 1) > .42
           ) continue;
-          double area = contourArea(p.keep(new MatOfPoint(a)));
-          if (area > best) {
-            best = area;
-            result = a;
+          double size = contourArea(p.keep(new MatOfPoint(a)));
+          // Reward rectangular support, so a hand joining the paper mask
+          // does not win simply by enlarging the crop.
+          double quality = area * Math.min(1, area / size);
+          if (size > width * height * .145 && quality > score && area >= size * .74) {
+            score = quality;
+            best = size;
+            corners = a;
           }
         }
       }
-      return result;
     }
+  }
+
+  private static Point[] foldAtMargin(Mat gray, int range, Pool p) {
+    Mat edges = p.mat(),
+      lines = p.mat();
+    Mat kernel = p.keep(getStructuringElement(MORPH_RECT, new Size(35, 35)));
+    morphologyEx(gray, edges, MORPH_BLACKHAT, kernel);
+    threshold(edges, edges, Math.max(6, range * .075), 255, THRESH_BINARY);
+    HoughLinesP(edges, lines, 1, Math.PI / 360, 75, Math.min(gray.cols(), gray.rows()) * .4, 10);
+    double best = 0;
+    Point[] result = null;
+    for (int i = 0; i < lines.rows(); i++) {
+      double[] l = lines.get(i, 0);
+      boolean vertical = Math.abs(l[3] - l[1]) > Math.abs(l[2] - l[0]);
+      int x = vertical ? 1 : 0,
+        y = 1 - x;
+      int width = vertical ? gray.rows() : gray.cols(),
+        height = vertical ? gray.cols() : gray.rows();
+      double length = Math.abs(l[x + 2] - l[x]);
+      if (length < width * .4 || length < best) continue;
+      double slope = (l[y + 2] - l[y]) / (l[x + 2] - l[x]);
+      double intercept = l[y] - slope * l[x];
+      double center = intercept + (slope * width) / 2;
+      double margin = Math.min(center, height - center) / height;
+      if (Math.abs(slope) > .24 || margin < .045 || margin > .34) continue;
+      int hits = 0;
+      for (int j = 1; j < 16; j++) {
+        int u = (int) Math.round(l[x] + ((l[x + 2] - l[x]) * j) / 16.);
+        int v = (int) Math.round(intercept + u * slope);
+        if (v < 18 || v >= height - 18) continue;
+        double valley = 255;
+        for (int k = -6; k <= 6; k += 2) valley = Math.min(valley, sample(gray, vertical, u, v + k));
+        double paper = Math.min(sample(gray, vertical, u, v - 17), sample(gray, vertical, u, v + 17));
+        if (paper - valley > Math.max(6, range * .055)) hits++;
+      }
+      if (hits < 9) continue;
+      best = length;
+      double border = center < height / 2. ? 0 : height;
+      result = new Point[] {
+        new Point(0, border),
+        new Point(width, border),
+        new Point(width, intercept + slope * width),
+        new Point(0, intercept),
+      };
+      if (vertical) for (Point q : result) {
+        double t = q.x;
+        q.x = q.y;
+        q.y = t;
+      }
+    }
+    return result;
+  }
+
+  private static double sample(Mat image, boolean vertical, int u, int v) {
+    return vertical ? image.get(u, v)[0] : image.get(v, u)[0];
   }
 
   static double dist(Point a, Point b) {
@@ -199,25 +521,75 @@ final class Vision {
     return dev.toArray()[0];
   }
 
-  static int seam(Mat sheet, Pool p) {
+  record Fold(int top, int bottom) {}
+
+  // A wide A5 sheet and a pair of upright pages have the same aspect ratio.
+  // Look for a persistent shadow with paper on BOTH sides, allowing the
+  // crease to lean. A single stroke or a partial diagram is not enough.
+  static Fold seam(Mat sheet, Pool p) {
     Mat small = p.mat(),
       gray = p.mat(),
-      cols = p.mat();
-    resize(sheet, small, new Size(480, 320));
+      bands = p.mat();
+    resize(sheet, small, new Size(480, 320), 0, 0, INTER_AREA);
     cvtColor(small, gray, COLOR_BGR2GRAY);
-    Core.reduce(gray, cols, 0, Core.REDUCE_AVG, CvType.CV_32F);
-    float[] light = new float[480];
-    cols.get(0, 0, light);
-    double best = 2;
-    int center = 240;
-    for (int i = 197; i <= 283; i++) {
-      double score = (light[i - 12] + light[i + 12]) * .5 - light[i] - .28 * Math.abs(i - 240);
-      if (score > best) {
-        center = i;
+    resize(gray, bands, new Size(480, 16), 0, 0, INTER_AREA);
+    byte[] l = new byte[480 * 16];
+    bands.get(0, 0, l);
+    double best = 0;
+    Fold result = null;
+    for (int top = 201; top <= 279; top++) for (int drift = -32; drift <= 32; drift += 2) {
+      int bottom = top + drift;
+      if (bottom < 201 || bottom > 279) continue;
+      int hits = 0,
+        ends = 0;
+      double score = 0;
+      for (int y = 0; y < 16; y++) {
+        int i = 480 * y + top + Math.round(((y + .5f) * drift) / 16);
+        double before = 0,
+          after = 0;
+        for (int k = 11; k <= 19; k++) {
+          before += l[i - k] & 255;
+          after += l[i + k] & 255;
+        }
+        double paper = Math.min(before, after) / 9.;
+        double shadow = paper - (l[i] & 255);
+        double shoulders = paper - ((l[i - 2] & 255) + (l[i + 2] & 255)) * .5;
+        if (shadow >= 8 && shoulders >= 3) {
+          hits++;
+          if (y < 4) ends |= 1;
+          if (y >= 12) ends |= 2;
+          score += Math.min(42, shadow) + Math.min(15, shoulders);
+        }
+      }
+      score -= Math.abs(top + bottom - 480) + Math.abs(drift) * .4;
+      if (hits >= 11 && ends == 3 && score > best) {
         best = score;
+        result = new Fold(
+          Math.round((sheet.cols() * top) / 480f),
+          Math.round((sheet.cols() * bottom) / 480f)
+        );
       }
     }
-    return Math.round((sheet.cols() * center) / 480f);
+    return result;
+  }
+
+  private Mat portion(Mat sheet, Fold fold, int side, Pool p) {
+    if (fold == null) return sheet;
+    if (fold.top == fold.bottom) return p.keep(
+      sheet.colRange(side == 0 ? 0 : fold.top, side == 0 ? fold.top : sheet.width())
+    );
+    int right = sheet.width() - 1,
+      bottom = sheet.height() - 1;
+    return warp(
+      sheet,
+      new Point[] {
+        new Point(side == 0 ? 0 : fold.top, 0),
+        new Point(side == 0 ? fold.top - 1 : right, 0),
+        new Point(side == 0 ? fold.bottom - 1 : right, bottom),
+        new Point(side == 0 ? 0 : fold.bottom, bottom),
+      },
+      p
+    );
   }
 
   static Mat enhance(Mat sheet, Pool p) {
@@ -228,15 +600,76 @@ final class Vision {
     cvtColor(sheet, gray, COLOR_BGR2GRAY);
     resize(gray, base, new Size(48, 64), 0, 0, INTER_AREA);
     GaussianBlur(base, base, new Size(9, 9), 2);
-    if (Core.mean(base).val[0] < 115) return sheet;
+    double light = Core.mean(base).val[0];
+    if (light < 115) {
+      // Limit amplification and leave nearly uniform or black surfaces alone.
+      if (light < 12 || deviation(gray, p) < 3) return sheet;
+      sheet.convertTo(out, -1, Math.min(6, 160 / light));
+      return out;
+    }
     resize(base, mask, sheet.size());
     cvtColor(mask, mask, COLOR_GRAY2BGR);
     Core.addWeighted(sheet, 1.13, mask, -.65, 141, out);
     return out;
   }
 
+  // Reject a broad dark intrusion from a margin into the writing area.
+  // Sample against both flanks so gradual lighting changes don't count.
+  static boolean obstructed(Mat page, Pool p) {
+    Mat tiny = p.mat();
+    resize(page, tiny, new Size(64, 64), 0, 0, INTER_AREA);
+    byte[] pixels = new byte[4096];
+    tiny.get(0, 0, pixels);
+    for (int edge = 0; edge < 4; edge++) {
+      int step = edge < 2 ? 1 : 64;
+      for (int u = 10; u < 54; u++) {
+        int hits = 0;
+        for (int depth = 1; depth <= 15; depth++) {
+          int row = edge % 2 == 0 ? depth : 63 - depth;
+          int pos = row * (edge < 2 ? 64 : 1) + u * step;
+          int paper = Math.min(pixels[pos - 10 * step] & 255, pixels[pos + 10 * step] & 255);
+          int dark = 0;
+          for (int x = -3; x <= 3; x++) dark += pixels[pos + x * step] & 255;
+          if (dark < 7 * (paper - 50)) hits++;
+        }
+        if (hits >= 13) return true;
+      }
+    }
+    return false;
+  }
+
+  // Express analysis corners in the upright JPEG coordinate system. The
+  // front camera mirrors only the preview, not the saved image.
+  static double[] normalized(Point[] quad, int w, int h, int degrees) {
+    double[] points = new double[8];
+    int n = degrees / 90;
+    for (int i = 0; i < 4; i++) {
+      double x = quad[i].x / w,
+        y = quad[i].y / h;
+      for (int k = 0; k < n; k++) {
+        double old = x;
+        x = 1 - y;
+        y = old;
+      }
+      int j = 2 * ((i + n) % 4);
+      points[j] = x;
+      points[j + 1] = y;
+    }
+    return points;
+  }
+
+  static boolean matches(double[] a, double[] b) {
+    for (int i = 0; i < 8; i += 2) if (Math.hypot(a[i] - b[i], a[i + 1] - b[i + 1]) > .115) return false;
+    return true;
+  }
+
   // A file name is immutable. Corrections and previews always write new files.
   List<String> prepare(File file, boolean full, int turns, int split, boolean correct) throws Exception {
+    return prepare(file, full, turns, split, correct, null);
+  }
+
+  List<String> prepare(File file, boolean full, int turns, int split, boolean correct, double[] expected)
+    throws Exception {
     try (Pool p = new Pool()) {
       android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
       opts.inJustDecodeBounds = true;
@@ -257,11 +690,16 @@ final class Vision {
       if (!full) {
         Mat gray = p.mat(),
           small = p.mat();
-        double ratio = Math.min(1, 800.0 / Math.max(src.width(), src.height()));
+        double ratio = Math.min(1, (double) OUTLINE_SIZE / Math.max(src.width(), src.height()));
         resize(src, small, new Size(), ratio, ratio, INTER_AREA);
         cvtColor(small, gray, COLOR_BGR2GRAY);
         Point[] corners = outline(gray);
-        if (corners == null) throw new IOException("Не видны края бумаги");
+        if (
+          corners == null ||
+          (expected != null &&
+            (!matches(expected, normalized(corners, gray.width(), gray.height(), 0)) ||
+              obstructed(warp(gray, corners, p), p)))
+        ) throw new IOException("Не видны края бумаги");
         for (Point q : corners) {
           q.x /= ratio;
           q.y /= ratio;
@@ -270,15 +708,16 @@ final class Vision {
       }
       if (turns < 0) turns = (orientation(src, p) - 1 - turns) % 4;
       Mat sheet = turn(src, turns, p);
-      int cut = split < 0
-        ? (sheet.width() > sheet.height() * 1.09 ? seam(sheet, p) : 0)
-        : (sheet.width() * split) / 100;
+      Fold fold = null;
+      if (split < 0 && sheet.width() > sheet.height() * 1.09) fold = seam(sheet, p);
+      if (split > 0) {
+        int cut = (sheet.width() * split) / 100;
+        fold = new Fold(cut, cut);
+      }
       List<String> pages = new ArrayList<>();
-      for (int side = 0; side < (cut == 0 ? 1 : 2); side++) {
+      for (int side = 0; side < (fold == null ? 1 : 2); side++) {
         try (Pool local = new Pool()) {
-          Mat part = local.keep(
-            sheet.colRange(side == 0 ? 0 : cut, side == 0 && cut > 0 ? cut : sheet.width())
-          );
+          Mat part = portion(sheet, fold, side, local);
           if (correct) {
             Mat gray = local.mat(),
               lines = local.mat();

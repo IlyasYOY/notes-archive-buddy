@@ -132,6 +132,7 @@ export default function App() {
     return true;
   }
   useEffect(() => {
+    if (screen === 'scan') return; // The scanner finishes its pending save before navigating.
     const listener = BackHandler.addEventListener('hardwareBackPress', back);
     return () => listener.remove();
   });
