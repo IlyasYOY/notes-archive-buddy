@@ -16,6 +16,8 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.release.outputs.build }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,10 +37,13 @@ jobs:
       - working-directory: mobile/android
         run: ./gradlew assembleDebug
       - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.NAB_RELEASE_ENABLED == 'true'
+        id: release
         working-directory: mobile/android
-        env:
-          NAB_BUILD: ${{ github.run_number }}
-        run: ./gradlew -Pphone assembleRelease
+        run: |
+          # Run 3 published 0.1.3. Local APKs used codes through 10 before run 4.
+          export NAB_BUILD=$((GITHUB_RUN_NUMBER + 7))
+          ./gradlew -Pphone assembleRelease
+          echo "build=$NAB_BUILD" >> "$GITHUB_OUTPUT"
       - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.NAB_RELEASE_ENABLED == 'true'
         uses: actions/upload-artifact@v4
         with:
@@ -51,6 +56,8 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.NAB_RELEASE_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment: android-release
+    env:
+      NAB_BUILD: ${{ needs.verify.outputs.build }}
     permissions:
       contents: write
     steps:
@@ -79,9 +86,11 @@ jobs:
           "$tool" verify --print-certs NotesArchiveBuddy.apk > certificate.txt
           "$tool" verify --print-certs-pem NotesArchiveBuddy.apk | openssl x509 -outform DER > signer.der
           echo '900882a94ced2cecc4457fddafae2baf739e3f31cf3af70f52c8f286e42ebd0c  signer.der' | sha256sum -c -
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging NotesArchiveBuddy.apk |
+            grep -F "package: name='app.notesbuddy' versionCode='$NAB_BUILD' versionName='0.1.$NAB_BUILD'"
           sha256sum NotesArchiveBuddy.apk > SHA256SUMS
       - name: Publish private release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "android-0.1.$GITHUB_RUN_NUMBER" --target "$GITHUB_SHA" --generate-notes NotesArchiveBuddy.apk SHA256SUMS certificate.txt
+        run: gh release create "android-0.1.$NAB_BUILD" --target "$GITHUB_SHA" --generate-notes NotesArchiveBuddy.apk SHA256SUMS certificate.txt
