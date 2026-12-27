@@ -1,6 +1,6 @@
 cask "notes-archive-buddy" do
-  version "0.1.2"
-  sha256 "be50ecf8a117c327903176f50ea45b903c1bb37e58739dd5876566df95d1655c"
+  version "0.1.3"
+  sha256 "d9cc5ec7bda0e0d9e1c3119889529581a1a5864dcc000d422f93ff3912c2a450"
 
   url "https://github.com/IlyasYOY/notes-archive-buddy/releases/download/macos-v#{version}/Notes-Archive-Buddy-macOS-arm64.zip"
   name "Notes Archive Buddy"
