@@ -33,6 +33,7 @@ import {
 const colors = ['#345c53', '#975542', '#3e536c', '#655270', '#82775c', '#b17e34'];
 export function BookForm({
   book,
+  manualTrash,
   pages,
   get,
   trash,
@@ -40,6 +41,7 @@ export function BookForm({
   submit,
 }: {
   book?: Book;
+  manualTrash?: boolean;
   pages: string[];
   get: Library['page'];
   trash: () => void;
@@ -54,7 +56,10 @@ export function BookForm({
   const remove = () =>
     Alert.alert(
       'Переместить тетрадь в корзину?',
-      '«' + book?.name + '» можно будет восстановить со всеми листами и обложкой в течение 30 дней.',
+      '«' +
+        book?.name +
+        '» можно будет восстановить со всеми листами и обложкой ' +
+        (manualTrash ? 'до очистки корзины.' : 'в течение 30 дней.'),
       [
         { text: 'Отмена', style: 'cancel' },
         { text: 'В корзину', style: 'destructive', onPress: trash },

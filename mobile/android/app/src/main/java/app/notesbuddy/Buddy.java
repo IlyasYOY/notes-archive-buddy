@@ -22,11 +22,16 @@ public final class Buddy extends Application implements ReactApplication {
         new MainReactPackage(),
         new ReactPackage() {
           public List<NativeModule> createNativeModules(ReactApplicationContext context) {
-            return Collections.singletonList(new ArchiveModule(context));
+            return Arrays.asList(new ArchiveModule(context), new WifiModule(context));
           }
 
           public List<ViewManager> createViewManagers(ReactApplicationContext context) {
-            return Arrays.asList(new Scanner.Manager(), new SheetSurface.Manager(), new Glyph.Manager());
+            return Arrays.asList(
+              new Scanner.Manager(),
+              new PairCamera.Manager(),
+              new SheetSurface.Manager(),
+              new Glyph.Manager()
+            );
           }
         }
       );

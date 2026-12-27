@@ -39,6 +39,13 @@ enum NativeTests {
     }
 
     static func main() {
+        if CommandLine.arguments[1] == "--wifi-qr" {
+            guard let invite = readLine(), let image = WifiDetails.qr(invite),
+                let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+            else { exit(1) }
+            FileHandle.standardOutput.write(data)
+            return
+        }
         let app = NSApplication.shared
         if CommandLine.arguments[1] == "--launch" {
             Task { await checkLaunch(URL(filePath: CommandLine.arguments[2])) }
@@ -111,13 +118,28 @@ enum NativeTests {
         book.sidebarShown = false
         window.setContentSize(NSSize(width: 645, height: 590))
         try await snap(window, "01-empty-collapsed")
+        book.wifi.resume(book)
+        try await click(window, 67, 47)
+        try await until("QR при скрытой панели") { !book.wifi.state.invite.isEmpty }
         book.sidebarShown = true
+        try await until("Отмена скрытого приглашения") { book.wifi.state.port == 0 }
         try await snap(window, "01-empty-narrow")
         window.setContentSize(NSSize(width: 1110, height: 758))
         window.center()
         window.appearance = NSAppearance(named: .aqua)
+        // The test build uses only loopback and never publishes Bonjour.
+        book.wifi.resume(book)
+        try await click(window, 202, 678)
+        try await until("Локальное приглашение") { book.wifi.state.port > 0 }
+        let port = book.wifi.state.port
+        window.miniaturize(nil)
+        try await until("Окно свёрнуто") { window.isMiniaturized }
+        try check(book.wifi.state.port == port, "Сворачивание сохраняет подключение")
+        window.deminiaturize(nil)
+        try await until("Окно развёрнуто") { !window.isMiniaturized }
         window.performClose(nil)
         try check(!window.isVisible, "Окно закрывается")
+        try await until("Остановка обмена при закрытии") { book.wifi.state.port == 0 }
         _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
         try check(window.isVisible, "Возврат из Dock")
 
@@ -134,8 +156,16 @@ enum NativeTests {
         book.dialog = .settings
         try await until("Настройки") { window.attachedSheet != nil }
         try await snap(window.attachedSheet!, "02-settings")
+        book.wifi.resume(book)
+        book.wifi.run("invite", book)
+        try await until("Приглашение через панель") { book.wifi.state.invite.hasPrefix("nab1|127.0.0.1|") }
+        try check(WifiDetails.qr(book.wifi.state.invite) != nil, "QR-код приглашения")
         book.dialog = nil
         try await until("Закрытие настроек") { window.attachedSheet == nil }
+        try check(book.wifi.state.port != 0, "Настройки не управляют приглашением")
+        book.wifi.run("cancel", book)
+        try await until("Закрытие QR отзывает код") { book.wifi.state.port == 0 }
+        await book.wifi.stop(book)
         let initial = book.archive!
         book.saveSettings([
             "action": "default", "model": initial.model, "prompt": initial.default,

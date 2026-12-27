@@ -262,3 +262,38 @@ test('mixed command skips completed, stale, waiting, sending, received and trash
     assert.equal(batch[7].expectedReply, a.heads.get(ids[7] + '.answer')?.[0].id);
   }
 });
+
+test('Wi-Fi accepts a delta once, keeps local settings and rejects stale or foreign data', async () => {
+  const local = new Mock(patch(initial(), { settings: { prompt: 'Only here' } }));
+  const session = new Session(local, () => {});
+  await session.open();
+  const v = local.revision;
+  const first = view(local.doc).ids[0];
+  const next = patch(local.doc, { [first]: { manual: '14' } }, 105);
+  const delta = { edits: next.edits.slice(-1), removed: [], purged: {} };
+  assert.equal(await session.acceptWifi(v, delta, () => false), -1);
+  assert.equal(local.revision, v);
+  assert.equal(await session.acceptWifi(v, delta), v + 1);
+  assert.equal(view(local.doc).page(first).manual, '14');
+  assert.equal(view(local.doc).settings.prompt, 'Only here');
+  assert.equal(local.doc.manualTrash, true);
+  assert.equal(await session.acceptWifi(v, delta), -1);
+  assert.equal(await session.acceptWifi(v + 1, delta), v + 1);
+  const bad = patch(empty(), { settings: { prompt: 'wrong' } });
+  await assert.rejects(session.acceptWifi(v + 1, bad));
+  assert.equal(local.revision, v + 1);
+  assert.equal(view(local.doc).settings.prompt, 'Only here');
+});
+
+test('shared trash has no 30 day deadline, even after an old archive is imported', () => {
+  const doc = initial();
+  const key = view(doc).ids[0];
+  const deleted = moveSheets(doc, [key], { trash: true }, 100);
+  const shared = merge({ ...deleted, manualTrash: true }, doc);
+  const later = 100 + 31 * 86400000;
+  const restored = moveSheets(shared, [key], { trash: false }, later);
+  assert.equal(view(restored).page(key).trash, false);
+  assert.equal(restored.edits.at(-1)?.stamp, later);
+  const cleared = merge(empty(), { ...deleted, removed: [key], purged: { [key]: later }, manualTrash: true });
+  assert.equal(merge(cleared, doc).purged?.[key], later);
+});

@@ -131,12 +131,13 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
   public void prune(String names, Promise p) {
     run(p, () -> {
       JSONArray keep = new JSONArray(names);
-      Set<String> known = new HashSet<>();
+      Set<String> known = store.staged();
       for (int i = 0; i < keep.length(); i++) known.add(keep.getString(i));
       File[] files = store.media.listFiles();
       if (files != null) for (File f : files)
         if (
-          !known.contains(f.getName()) && f.getName().matches("([a-f0-9-]{36}[.](jpg|png)|import.*[.]tmp)")
+          !known.contains(f.getName()) &&
+          f.getName().matches("([a-f0-9-]{36}[.](jpg|png|heic)|import.*[.]tmp)")
         ) f.delete();
       return true;
     });

@@ -367,6 +367,7 @@ class OnDemand:
             raise ValueError("Страница изменилась. Запрос отменён.")
         result = response_text(send(page.body(raw)), page.model, fast=page.fast)
         result.update(
+            savedAt=time.time_ns() // 1_000_000,
             effort=page.effort,
             fast=page.fast,
             identity=page.identity,

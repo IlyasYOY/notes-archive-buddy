@@ -9,6 +9,7 @@ import secrets
 import struct
 import sys
 import tempfile
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -22,6 +23,8 @@ from margin.mac_scan import ScanGate, preview
 from margin.orientation import classifier
 from margin.remote import RemoteError
 from margin.server import MIB, Conflict, Studio, thumbnails
+from margin.sync_net import Wifi
+from margin.sync_store import SyncStore
 
 # One request at a time, with a binary tail for pictures. Recognition is the one
 # operation that can wait for the network. The UI can keep reading while it runs.
@@ -36,6 +39,10 @@ class MacEngine:
     def __init__(self, base, *, probe=False):
         self.probe = probe
         self.studio = Studio(base)
+        self.studio.library.track_changes = True
+        self.sync_store = SyncStore(self.studio.library)
+        self.lane = threading.RLock()
+        self.wifi = Wifi(self)
         self.client = secrets.token_hex(16)
         self.worker = ThreadPoolExecutor(max_workers=1)
         self.pending = None
@@ -71,6 +78,8 @@ class MacEngine:
         return result
 
     def close(self):
+        with self.lane:
+            self.wifi.stop()
         self.worker.shutdown(wait=True)
         self.studio.end()
         self.studio.finish_photos()
@@ -100,6 +109,37 @@ class MacEngine:
         return {"running": True}
 
     def request(self, command, args, data=b""):
+        with self.lane:
+            if command == "wifi":
+                if self.probe:
+                    raise ValueError("Синхронизация в тестовом архиве отключена.")
+                return self.wifi.command(args)
+            result = self._request(command, args, data)
+            if command in (
+                "pages",
+                "layout",
+                "prepare",
+                "commit-frame",
+                "trash-sync",
+                "settings",
+                "end",
+            ) or (command in ("progress", "recognize") and not result["running"]):
+                self.wifi.changed()
+            return result
+
+    def _request(self, command, args, data):
+        if self.sync_store.pending.exists():
+            self.sync_store.recover()
+        if command == "trash-sync":
+            if (
+                self.pending is not None
+                or self.studio.owner
+                or args.get("access") != self.studio.library.token(self.client)
+            ):
+                raise Conflict("Обнови список листов.")
+            self.studio.finish_photos()
+            self.studio.recent = None
+            return self.sync_store.trash(args)
         if self.probe and (command in {"recognize", "key-status"} or "apiKey" in args):
             raise ValueError("В тестовом архиве ключ и платное распознавание отключены.")
         if command == "recognize":

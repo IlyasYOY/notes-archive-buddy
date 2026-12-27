@@ -1,4 +1,4 @@
-"""One app-owned generic password in the user's macOS Keychain."""
+"""Separate, app-owned Keychain entries for the API and local pairing."""
 
 import re
 import subprocess
@@ -17,7 +17,7 @@ def _run(operation, value=b""):
         result = subprocess.run(
             [str(HELPER), operation],
             input=value,
-            stdout=subprocess.PIPE if operation == "read" else subprocess.DEVNULL,
+            stdout=subprocess.PIPE if operation in ("read", "wifi-read") else subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=55,
             check=False,
@@ -26,11 +26,11 @@ def _run(operation, value=b""):
         raise KeychainError("Связка ключей недоступна. Запусти make capture на Mac.") from None
     except (OSError, subprocess.TimeoutExpired):
         raise KeychainError("Нет ответа от Связки ключей macOS.") from None
-    if result.returncode == 2 and operation != "save":
+    if result.returncode == 2 and operation in ("status", "read", "wifi-read"):
         return None
     if result.returncode:
         raise KeychainError("Не удалось открыть Связку ключей macOS. Проверь доступ.")
-    return result.stdout if operation == "read" else True
+    return result.stdout if operation in ("read", "wifi-read") else True
 
 
 def configured():

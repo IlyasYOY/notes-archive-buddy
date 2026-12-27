@@ -12,7 +12,7 @@ export type Page = {
   manual: string | null;
   answer: Answer | null;
 };
-export type Frame = { original: string; active: string[]; created: number; full: boolean };
+export type Frame = { original: string; preview?: string; active: string[]; created: number; full: boolean };
 export type Answer = { text: string; number: string; cover: boolean; partial: boolean; model: string };
 export type Settings = { model: string; effort: string; fast: boolean; prompt: string };
 export const models = ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6.3-astra', 'gpt-6.2-astra'];
@@ -111,11 +111,18 @@ export type Edit = {
   value: any;
   scan?: string;
   at?: number;
+  stamp?: number;
   legacy?: true;
 };
 export type V1 = { version: 1; edits: Edit[] };
 type V2 = { version: 2; edits: Edit[]; removed: string[] };
-export type Archive = { version: 3; edits: Edit[]; removed: string[] };
+export type Archive = {
+  version: 3;
+  edits: Edit[];
+  removed: string[];
+  purged?: Record<string, number>;
+  manualTrash?: true;
+};
 export const empty = (): Archive => ({ version: 3, edits: [], removed: [] });
 export const uid = () =>
   Date.now().toString(36) +
@@ -221,6 +228,7 @@ export function view(doc: Archive) {
     ids.filter((id) => page(id).book === bookId && !page(id).trash && !cover(id));
   return {
     heads,
+    manualTrash: !!doc.manualTrash,
     conflicts,
     frames,
     ids,
@@ -256,7 +264,7 @@ export function patch(doc: Archive, changes: Record<string, object>, now = Date.
           ? (state.answerHeads.get(key + ':' + version) ?? [])
           : (state.heads.get(key) ?? []);
       if (list.length === 1 && JSON.stringify(list[0].value) === JSON.stringify(value)) continue;
-      const next: Edit = { id: uid(), key, parents: list.map((e) => e.id), value };
+      const next: Edit = { id: uid(), stamp: now, key, parents: list.map((e) => e.id), value };
       if (field === 'image') version = next.id;
       if (field === 'answer') next.scan = version;
       if ((field === 'trash' || field === 'bin') && value) next.at = now;
@@ -272,7 +280,14 @@ export function applyAnswer(doc: Archive, id: string, version: string, image: st
   if (!doc.edits.some((e) => e.key === id + '.image' && e.id === version && e.value === image)) return doc;
   const key = id + '.answer';
   const list = view(doc).answerHeads.get(key + ':' + version) ?? [];
-  const edit: Edit = { key, id: uid(), parents: list.map((e) => e.id), scan: version, value: answer };
+  const edit: Edit = {
+    key,
+    id: uid(),
+    stamp: Date.now(),
+    parents: list.map((e) => e.id),
+    scan: version,
+    value: answer,
+  };
   return { ...doc, edits: [...doc.edits, edit] };
 }
 export function project(doc: Archive) {
@@ -306,7 +321,7 @@ export function setBookTrash(doc: Archive, id: string, trash: boolean, now = Dat
   const a = view(doc);
   const b = a.book(id);
   if (!b || !!b.bin === trash) return doc;
-  if (!trash && now >= b.trashedAt! + retention) throw Error('Срок восстановления истёк');
+  if (!doc.manualTrash && !trash && now >= b.trashedAt! + retention) throw Error('Срок восстановления истёк');
   const bin = trash ? a.ids.filter((k) => a.page(k).book === id && !a.page(k).trash) : null;
   return patch(doc, { [id]: { bin } }, now);
 }
@@ -334,7 +349,8 @@ export function moveSheets(
     if (!p || !a.ids.includes(id) || a.bundled.has(id)) continue;
     if ('trash' in change) {
       if (change.trash === p.trash) continue;
-      if (!change.trash && now >= p.trashedAt + retention) throw Error('Срок восстановления истёк');
+      if (!doc.manualTrash && !change.trash && now >= p.trashedAt + retention)
+        throw Error('Срок восстановления истёк');
       edits[id] = { ...change, ...(p.book && !a.books.includes(p.book) ? { book: '' } : {}) };
     } else {
       if (p.trash || (change.book && !a.books.includes(change.book))) continue;
@@ -368,7 +384,7 @@ export function addFrame(doc: Archive, original: string, images: string[], full:
   return patch(doc, changes);
 }
 export function media(doc: Archive): string[] {
-  return [...new Set(doc.edits.filter((e) => /\.(original|image)$/.test(e.key)).map((e) => e.value))];
+  return [...new Set(doc.edits.filter((e) => /\.(original|image|preview)$/.test(e.key)).map((e) => e.value))];
 }
 export function previous(doc: Archive, id: string) {
   const state = view(doc),
@@ -417,7 +433,9 @@ function valid(e: Edit) {
         ? Number.isSafeInteger(v)
         : k === 'full'
           ? typeof v === 'boolean'
-          : k === 'original' && str && file.test(v);
+          : k === 'preview'
+            ? str && file.test(v)
+            : k === 'original' && str && (file.test(v) || /^[a-f0-9-]{36}\.heic$/.test(v));
   if (!entity.startsWith('p-')) return false;
   if (k === 'turns') return Number.isInteger(v) && v >= 0 && v < 4;
   if (k === 'answer')
@@ -482,6 +500,7 @@ export function merge(local: Archive, remote: Archive | V2 | V1, now = Date.now(
     if (!alive(e)) continue;
     if (e.parents.some((k) => index.get(k)?.key !== e.key)) invalid();
     if (e.legacy !== undefined && e.legacy !== true) invalid();
+    if (e.stamp !== undefined && (!Number.isSafeInteger(e.stamp) || e.stamp <= 0)) invalid();
     if (/\.(trash|bin)$/.test(e.key) && e.value) {
       if (!Number.isSafeInteger(e.at) || !e.at || e.at < 0) invalid();
     } else if (e.at !== undefined) invalid();
@@ -508,6 +527,16 @@ export function merge(local: Archive, remote: Archive | V2 | V1, now = Date.now(
     if (e.key.endsWith('.frame') && deleted.has(e.value)) retired.add(entityOf(e));
   for (const id of retired) deleted.add(id);
   const doc: Archive = { version: 3, edits: [...index.values()].filter(alive), removed: [...deleted] };
+  if (local.manualTrash || (remote.version === 3 && remote.manualTrash === true)) doc.manualTrash = true;
+  const times = { ...local.purged };
+  if (remote.version === 3 && remote.purged !== undefined) {
+    if (!remote.purged || typeof remote.purged !== 'object' || Array.isArray(remote.purged)) invalid();
+    for (const [id, at] of Object.entries(remote.purged)) {
+      if (!deleted.has(id) || !Number.isSafeInteger(at) || at <= 0) invalid();
+      times[id] = Math.max(times[id] ?? 0, at);
+    }
+  }
+  if (Object.keys(times).length) doc.purged = times;
   const state = view(doc);
   const reachable = new Set<string>();
   if (new Set(state.ids).size !== state.ids.length) invalid();
@@ -520,6 +549,7 @@ export function merge(local: Archive, remote: Archive | V2 | V1, now = Date.now(
   for (const f of state.frames) {
     const frame = state.frame(f);
     if (!frame.original || !frame.active || !frame.created || typeof frame.full !== 'boolean') invalid();
+    if (frame.original.endsWith('.heic') && !frame.preview) invalid();
   }
   for (const e of doc.edits) {
     if (e.key.endsWith('.active')) {
@@ -554,7 +584,7 @@ export function merge(local: Archive, remote: Archive | V2 | V1, now = Date.now(
   if (retiredFrames.length) {
     for (const f of retiredFrames) deleted.add(f);
     for (const id of state.pages) if (deleted.has(state.page(id).frame)) deleted.add(id);
-    return { version: 3, edits: doc.edits.filter(alive), removed: [...deleted] };
+    return { ...doc, edits: doc.edits.filter(alive), removed: [...deleted] };
   }
   return doc;
 }

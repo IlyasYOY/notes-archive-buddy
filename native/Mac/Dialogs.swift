@@ -102,7 +102,6 @@ private struct SettingsForm: View {
             HStack {
                 Text("Настройки").font(.title2.weight(.semibold))
                 Spacer()
-                Label("Локальный архив", systemImage: "internaldrive").foregroundStyle(Color.dimmed)
             }
             Divider()
             HStack {
@@ -167,7 +166,7 @@ private struct BookForm: View {
     @ViewState private var color: String
     private let colors = [
         ("moss", "Зелёный"), ("clay", "Терракотовый"), ("blue", "Синий"),
-        ("plum", "Сливовый"), ("honey", "Медовый"),
+        ("plum", "Сливовый"), ("honey", "Медовый"), ("sand", "Песочный"),
     ]
 
     init(id: String?, value: Book?, moving: [Leaf]) {

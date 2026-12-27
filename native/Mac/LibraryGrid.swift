@@ -12,8 +12,10 @@ struct LibraryGrid: View {
 
     var body: some View {
         let pages = book.pages
+        let deleted = book.shelf == Shelf.trash ? library.archive.trashedBooks ?? [:] : [:]
+        let trash = book.shelf == Shelf.trash && (!deleted.isEmpty || !pages.isEmpty)
         VStack(spacing: 0) {
-            if !pages.isEmpty {
+            if !pages.isEmpty || trash {
                 ZStack {
                     if book.canFilter && (book.selection.isEmpty || width >= 680) {
                         Picker("Фильтр", selection: Binding(get: { book.filter }, set: book.setFilter)) {
@@ -23,14 +25,29 @@ struct LibraryGrid: View {
                         }
                         .labelsHidden().pickerStyle(.segmented).frame(width: 276)
                     }
-                    if !book.selection.isEmpty { SelectionBar() }
+                    if !book.selection.isEmpty {
+                        SelectionBar()
+                    } else if trash {
+                        TrashTools(compact: width < 660 && book.canFilter)
+                    }
                 }.padding(.horizontal, 18).frame(maxWidth: .infinity).frame(height: 52)
             }
-            if pages.isEmpty {
+            if pages.isEmpty && deleted.isEmpty {
                 EmptyShelf(library: library)
             } else {
                 ScrollViewReader { reader in
                     ScrollView {
+                        ForEach(deleted.keys.sorted(), id: \.self) { id in
+                            if let item = deleted[id] {
+                                HStack {
+                                    BookIcon(color: item.color, edge: 34)
+                                    Text(item.name).lineLimit(1)
+                                    Spacer()
+                                    Button("Восстановить") { book.changeTrash(book: id) }
+                                        .disabled(!book.canActivate)
+                                }.padding(.horizontal, 22).padding(.vertical, 6)
+                            }
+                        }
                         LazyVGrid(
                             columns: Array(repeating: GridItem(.flexible(), spacing: 18), count: columnCount),
                             spacing: 20
@@ -249,5 +266,28 @@ private struct EmptyShelf: View {
             }
         }
         .multilineTextAlignment(.center).padding(18).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct TrashTools: View {
+    @Environment(Notebook.self) var book
+    @ViewState private var clear = false
+    let compact: Bool
+    var body: some View {
+        HStack {
+            Spacer()
+            if compact {
+                Tool("Очистить корзину…", "trash.slash") { clear = true }
+            } else {
+                Button("Очистить корзину…", role: .destructive) { clear = true }
+            }
+        }
+        .disabled(!book.canActivate)
+        .alert("Очистить корзину?", isPresented: $clear) {
+            Button("Отмена", role: .cancel) {}
+            Button("Удалить навсегда", role: .destructive) { book.changeTrash() }
+        } message: {
+            Text("Тетради, листы и тексты из корзины будут удалены безвозвратно. При синхронизации они исчезнут и на телефоне.")
+        }
     }
 }

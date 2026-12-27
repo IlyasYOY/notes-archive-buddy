@@ -29,6 +29,7 @@ extension Color {
         case "clay": .adaptive(0xB1664B, 0xCE8369)
         case "blue": .adaptive(0x526F8E, 0x779AC1)
         case "plum": .adaptive(0x855D77, 0xB189A2)
+        case "sand": .adaptive(0x82775C, 0xCBB993)
         case "honey": .adaptive(0xC18A32, 0xDCAA58)
         default: .dimmed
         }

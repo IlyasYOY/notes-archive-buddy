@@ -2,7 +2,7 @@
 NATIVE := .build/native
 MAC_SOURCES := $(wildcard native/Mac/*.swift)
 SWIFT_MAC := swiftc -swift-version 6 -target arm64-apple-macosx15.0 -module-cache-path .build/clang
-MAC_LOCAL_VERSION ?= 0.2.1
+MAC_LOCAL_VERSION ?= 0.3.1
 MAC_VERSIONED ?= 0
 MAC_OUTPUT := output/macos$(if $(filter 1,$(MAC_VERSIONED)),/$(MAC_LOCAL_VERSION))
 PROCESSOR := $(NATIVE)/dist/Processor/Processor
@@ -68,3 +68,17 @@ test-mac-launch: mac-native $(NATIVE)/NativeTests
 	$(NATIVE)/NativeTests --launch "$(CURDIR)/$(MAC_OUTPUT)/Notes Archive Buddy.app"
 
 test-mac-native: test-mac-window test-mac-bundle test-mac-launch
+
+.PHONY: test-sync-local
+test-sync-local:
+	$(PY) -m scripts.sync_test
+
+.PHONY: test-sync-android test-sync-vpn sync-test-apks
+sync-test-apks: android-assets android-fixture $(NATIVE)/NativeTests
+	cd mobile/android && ./gradlew -PuiTest assembleDebug assembleDebugAndroidTest
+
+test-sync-android: sync-test-apks
+	$(PY) -m scripts.sync_android_test
+
+test-sync-vpn: sync-test-apks
+	$(PY) -m scripts.sync_device_test

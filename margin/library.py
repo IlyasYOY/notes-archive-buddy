@@ -6,6 +6,7 @@ import hmac
 import re
 import secrets
 import shutil
+import time
 
 import cv2 as cv
 import numpy as np
@@ -46,7 +47,7 @@ def current(folder, item):
     if not re.fullmatch("layout-[a-f0-9]{16}", layout["version"]):
         raise ValueError("Неизвестная версия скана")
     target = checked(folder / layout["version"])
-    sides = (
+    sides = layout.get("pages") or (
         {"single": "single.png"}
         if layout["mode"] == "single"
         else {"left": "left.png", "right": "right.png"}
@@ -61,6 +62,8 @@ def current(folder, item):
         "generation": layout.get("generation"),
         "history": layout.get("history", []),
         "baseVersion": layout.get("baseVersion", layout["version"]),
+        "syncTurns": layout.get("syncTurns", {}),
+        "turnedAt": layout.get("turnedAt", {}),
     }
 
 
@@ -85,7 +88,9 @@ def readings(folder, side):
             continue
         try:
             record = load(checked(path))
-            if record.get("model") not in MODELS or not isinstance(record.get("text"), str):
+            if (
+                record.get("model") not in MODELS and not record.get("fromArchive")
+            ) or not isinstance(record.get("text"), str):
                 continue
             if not isinstance(record.get("incomplete"), bool) or not isinstance(
                 record.get("usd"), (float, int)
@@ -166,23 +171,42 @@ class Library:
             recipient = self.book(obj["book"]) if obj.get("book") else secrets.token_hex(10)
             name = text(obj.get("name"), 60, True)
             color = obj.get("color")
-            if recipient == "inbox" or color not in ("moss", "blue", "clay", "plum", "honey"):
+            if recipient == "inbox" or color not in (
+                "moss",
+                "blue",
+                "clay",
+                "plum",
+                "honey",
+                "sand",
+            ):
                 raise ValueError("Выбери цвет тетради")
             if any(
-                b["name"].casefold() == name.casefold() and k != recipient
+                b["name"].casefold() == name.casefold()
+                and k != recipient
+                and k not in data.get("bins", {})
                 for k, b in data["books"].items()
             ):
                 raise ValueError("Тетрадь с таким названием уже есть.")
+            previous = data["books"].get(recipient, {})
             data["books"][recipient] = {
                 "name": name,
                 "prompt": text(obj.get("prompt"), 4000),
                 "color": color,
             }
+            for field, value in data["books"][recipient].items():
+                if previous.get(field) != value:
+                    self.stamp(data, recipient, field)
         else:
             raise ValueError("Неизвестная настройка")
         data["revision"] += 1
         dump(self.path, data)
         return {"book": recipient}
+
+    def stamp(self, data, key, field):
+        if getattr(self, "track_changes", False):
+            data.setdefault("editTimes", {}).setdefault(key, {})[field] = (
+                time.time_ns() // 1_000_000
+            )
 
     def edit_pages(self, client, obj, action):
         """Validate the entire selection before committing one settings revision."""
@@ -200,6 +224,8 @@ class Library:
             raise ValueError("Выбери страницы.")
         if action == "move":
             target = self.book(obj.get("book"))
+            if target in data.get("bins", {}):
+                raise ValueError("Тетрадь в корзине.")
         if action == "trash" and type(obj.get("remove")) is not bool:
             raise ValueError("Уточни действие с корзиной.")
         trash = data.setdefault("trash", {})
@@ -226,17 +252,24 @@ class Library:
                 raise ValueError("Страницы изменились. Обнови список.")
             key = leaf_id(sid, item, side)
             book = self.assigned(data, session, item, side)
+            if key in data.get("bins", {}).get(book, []):
+                raise ValueError("Сначала восстанови тетрадь.")
             if key in trash and action != "trash":
                 raise ValueError("Сначала восстанови лист из корзины.")
             if key in covers.values() and action != "uncover":
                 raise ValueError("Сначала верни обложку в тетрадь.")
             if action == "trash":
+                self.stamp(data, key, "trash")
                 if obj["remove"]:
                     trash[key] = True
                 else:
                     trash.pop(key, None)
+                    if book in data.get("bins", {}):
+                        data["moves"][key] = "inbox"
+                        self.stamp(data, key, "book")
             elif action == "move":
                 data["moves"][key] = target
+                self.stamp(data, key, "book")
             elif action == "number":
                 value = obj.get("number")
                 if value is not None and (
@@ -244,14 +277,17 @@ class Library:
                 ):
                     raise ValueError("Укажи номер от одной до шести цифр.")
                 data.setdefault("numbers", {})[key] = value
+                self.stamp(data, key, "manual")
             elif action == "cover":
                 if book == "inbox" or not any(
                     has_image(folder / f"{side}{suffix}.png") for suffix in ("-scan", "")
                 ):
                     raise ValueError("Выбери лист в тетради.")
                 covers[book] = key
+                self.stamp(data, book, "cover")
             elif action == "uncover" and covers.get(book) == key:
                 del covers[book]
+                self.stamp(data, book, "cover")
             else:
                 raise ValueError("Неизвестное действие с листом.")
         data["revision"] += 1
@@ -438,6 +474,15 @@ class Library:
             atomic_write(target / f"{side}.png", encode(image))
             atomic_write(target / f"{side}-scan.png", encode(scan))
             atomic_write(target / f"{side}-thumb.jpg", encode(fit(scan, 360), ".jpg", 85))
+        sync = {}
+        if leaf and getattr(self, "track_changes", False):
+            angles = item.get("syncTurns", {}).copy()
+            angles[leaf] = (angles.get(leaf, 0) + turns) % 4
+            sync = dict(
+                pages=item["pages"],
+                syncTurns=angles,
+                turnedAt={**item.get("turnedAt", {}), leaf: time.time_ns() // 1_000_000},
+            )
         # Switch to the new version only when all of its files are in place.
         dump(
             source / "layout.json",
@@ -449,6 +494,7 @@ class Library:
                 baseVersion=item.get("baseVersion") if leaf else version,
                 history=history,
                 review=turns is None or bool(item.get("reason")),
+                **sync,
             ),
         )
         return dict(version=version, mode=mode)
@@ -468,7 +514,9 @@ class Library:
         session, item, _ = self.frame(obj)
         data = self.settings()
         side = obj["view"].split("-")[0]
-        if leaf_id(session["id"], item, side) in data.get("trash", {}):
+        if leaf_id(session["id"], item, side) in data.get("trash", {}) or self.assigned(
+            data, session, item, side
+        ) in data.get("bins", {}):
             raise ValueError("Страница в корзине. Сначала восстанови её.")
         if leaf_id(session["id"], item, side) in data.get("covers", {}).values():
             raise ValueError("Сначала верни обложку в тетрадь.")
@@ -533,6 +581,8 @@ class Library:
                         records = readings(folder, side)
                         leaf = leaf_id(path.name, item, side)
                         owner = self.assigned(data, session, item, side)
+                        if leaf in data.get("bins", {}).get(owner, []):
+                            continue
                         sides[side] = dict(
                             book=owner,
                             cover=data.get("covers", {}).get(owner) == leaf,
@@ -584,7 +634,8 @@ class Library:
             fast=data["fast"],
             default=data["default"],
             factory=PROMPT,
-            books=data["books"],
+            books={k: v for k, v in data["books"].items() if k not in data.get("bins", {})},
+            trashedBooks={k: data["books"][k] for k in data.get("bins", {})},
             frames=frames,
             revision=data["revision"],
             access=self.token(client),

@@ -193,7 +193,7 @@ export class Session {
   open() {
     return this.serial(async () => {
       await this.reload();
-      await this.native.clean(false);
+      if (!this.doc.manualTrash) await this.native.clean(false);
       await this.reload();
       await this.native.prune(JSON.stringify(media(this.doc)));
       await this.sync();
@@ -201,7 +201,7 @@ export class Session {
   }
   refresh(expire = false) {
     return this.serial(async () => {
-      if (expire) await this.native.clean(false);
+      if (expire && !this.doc.manualTrash) await this.native.clean(false);
       await this.sync();
     });
   }
@@ -218,7 +218,7 @@ export class Session {
         // A receipt is for this transaction only. A subsequent, unrelated
         // inbox read must never make a committed camera frame look lost.
         if (isCapture) return next;
-        if (imported) await this.native.clean(false);
+        if (imported && !this.doc.manualTrash) await this.native.clean(false);
         await this.sync();
         return this.doc;
       }
@@ -232,6 +232,31 @@ export class Session {
     if (media(remote).some((k) => !Object.prototype.hasOwnProperty.call(incoming.hashes, k)))
       throw Error('В копии отсутствуют изображения');
     return this.change((current) => merge(current, remote), names);
+  }
+  // A network wait never owns the editing lane. Only a response to this
+  // exact revision may be committed. A retry will include any concurrent edit.
+  acceptWifi(expected: number, delta: Pick<Archive, 'edits' | 'removed' | 'purged'>, current = () => true) {
+    return this.serial(async () => {
+      await this.reload();
+      if (!current() || this.revision !== expected) return -1;
+      if (delta.edits.some((e) => !/^[bpf]-/.test(e.key))) throw Error('Неверный ответ');
+      // The Mac has already resolved each head, including explicit restores
+      // newer than a purge. Keep local settings outside the shared journal.
+      const next = merge(empty(), {
+        version: 3,
+        manualTrash: true,
+        edits: [...this.doc.edits, ...delta.edits],
+        removed: delta.removed,
+        purged: delta.purged,
+      });
+      if (view(next).conflicts.some((group) => !group[0].key.startsWith('settings.')))
+        throw Error('Конфликт версий');
+      if (JSON.stringify(next) !== JSON.stringify(this.doc)) {
+        if (!(await this.write(next))) return -1;
+        this.render(this.doc, this.queue);
+      }
+      return this.revision;
+    });
   }
   purge() {
     return this.serial(async () => {

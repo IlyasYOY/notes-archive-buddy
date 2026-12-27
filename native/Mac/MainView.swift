@@ -95,6 +95,9 @@ private struct Sidebar: View {
                             row(id).contextMenu {
                                 Button("Изменить тетрадь…") { book.dialog = .book(id) }.disabled(!book.canActivate)
                                 favoriteButton(id)
+                                Divider()
+                                Button("В корзину", role: .destructive) { book.changeTrash(book: id, remove: true) }
+                                    .disabled(!book.canActivate)
                             }
                         }
                     }
@@ -106,7 +109,10 @@ private struct Sidebar: View {
                     .font(.caption).foregroundStyle(Color.warn).padding(8)
                     .help("Не все данные архива удалось прочитать. Исходные файлы сохранены.")
             }
-            SidebarActivity().padding(.horizontal, 10)
+            HStack(spacing: 6) {
+                SidebarActivity()
+                WifiButton()
+            }.padding(.horizontal, 10)
             Divider().padding(.horizontal, 9).padding(.bottom, 8)
             row(Shelf.trash, icon: "trash")
         }
@@ -136,6 +142,7 @@ private struct ShelfRow: View {
 
     var body: some View {
         let active = book.shelf == id
+        let count = library.count(id) + (id == Shelf.trash ? (library.archive.trashedBooks?.count ?? 0) : 0)
         Button {
             book.go(id)
         } label: {
@@ -155,7 +162,7 @@ private struct ShelfRow: View {
                     Image(systemName: "star.fill").font(.caption2).foregroundStyle(Color.dimmed)
                 }
                 Spacer(minLength: 1)
-                Text(String(library.count(id))).font(.callout.monospacedDigit()).foregroundStyle(Color.dimmed)
+                Text(String(count)).font(.callout.monospacedDigit()).foregroundStyle(Color.dimmed)
             }
             .padding(.horizontal, 10).frame(height: 37)
             .background(
@@ -185,6 +192,7 @@ private struct MainToolbar: View {
                     }
                     .accessibilityValue(book.problem != nil ? "Ошибка" :
                         book.queue != nil ? "Распознавание" : book.busy ?? book.notice ?? "")
+                WifiButton()
             }
             if book.page != nil {
                 Tool("К миниатюрам  ⌘[", "chevron.left", action: book.back)

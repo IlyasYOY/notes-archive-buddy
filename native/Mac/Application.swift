@@ -58,6 +58,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func front() {
+        #if !NAB_TESTS
+            if !CommandLine.arguments.contains("--probe") { book.wifi.resume(book) }
+        #endif
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -69,6 +72,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        Task { await book.wifi.stop(book) }
         book.queue?.stopRequested = true
         book.stopScanning()
     }
@@ -183,6 +187,12 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
 final class LibraryWindow: NSWindow {
     weak var book: Notebook?
+
+    // An already occluded window has no further occlusion change on orderOut.
+    override func orderOut(_ sender: Any?) {
+        book?.stopScanning()
+        super.orderOut(sender)
+    }
 
     override func keyDown(with event: NSEvent) {
         guard let book, attachedSheet == nil else {

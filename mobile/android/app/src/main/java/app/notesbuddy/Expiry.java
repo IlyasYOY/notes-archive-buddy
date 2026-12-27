@@ -20,7 +20,20 @@ public final class Expiry extends Worker {
   private static final String TRASH =
     "(SELECT page AS id,trashed FROM targets WHERE trashed>0 UNION ALL SELECT book,trashed FROM trashed_books)";
 
+  // Set once on pairing. Unlinking must never start a new retention clock.
+  static void share(Context context, Store store) throws Exception {
+    synchronized (Store.transfers) {
+      new Requests(store).transaction(() -> {
+        JSONObject doc = new JSONObject(store.read());
+        if (!doc.optBoolean("manualTrash")) store.write(doc.put("manualTrash", true).toString());
+        return null;
+      });
+      WorkManager.getInstance(context).cancelUniqueWork(NAME);
+    }
+  }
+
   static long nextExpiryStart(Store store) {
+    if (store.manualTrash()) return 0;
     return new Requests(store).count("SELECT coalesce(min(trashed),0) FROM " + TRASH);
   }
 
@@ -59,7 +72,9 @@ public final class Expiry extends Worker {
     for (int i = 0; i < edits.length(); i++) {
       JSONObject e = edits.getJSONObject(i);
       String key = e.getString("key");
-      if (key.endsWith(".original") || key.endsWith(".image")) result.add(e.getString("value"));
+      if (key.endsWith(".original") || key.endsWith(".image") || key.endsWith(".preview")) result.add(
+        e.getString("value")
+      );
     }
     return result;
   }
@@ -138,6 +153,7 @@ public final class Expiry extends Worker {
     synchronized (Store.transfers) {
       Requests q = new Requests(store);
       boolean changed = q.transaction(() -> {
+        if (!all && store.manualTrash()) return false;
         Set<String> erase = new LinkedHashSet<>();
         String where = "trashed>0" + (all ? "" : " AND trashed<=" + (now - RETENTION));
         try (var rows = store.db.rawQuery("SELECT id FROM " + TRASH + " WHERE " + where, null)) {
@@ -147,7 +163,16 @@ public final class Expiry extends Worker {
         JSONObject doc = new JSONObject(store.read());
         if (doc.getInt("version") != 2 && doc.getInt("version") != 3) throw new JSONException("version");
         Set<String> before = files(doc);
+        JSONArray previous = doc.getJSONArray("removed");
         compact(doc, erase);
+        if (doc.getInt("version") == 3) {
+          Set<String> fresh = new LinkedHashSet<>(erase);
+          for (int i = 0; i < previous.length(); i++) fresh.remove(previous.getString(i));
+          JSONObject times = doc.optJSONObject("purged");
+          if (times == null) times = new JSONObject();
+          for (String id : fresh) times.put(id, now);
+          doc.put("purged", times);
+        }
         for (String id : erase) {
           if (id.startsWith("p-")) q.discard(id);
           if (id.startsWith("b-")) store.db.delete("trashed_books", "book=?", new String[] { id });

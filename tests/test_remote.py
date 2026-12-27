@@ -168,6 +168,16 @@ def test_heic_roundtrip(tmp_path, lab, raw):
     assert (folder / "source.heic").read_bytes() == data
     assert shot["pages"] == 2
     assert not list(tmp_path.glob("*/in.heic"))
+    from margin.library import Library
+    from margin.sync_log import Log
+    from margin.sync_store import SyncStore
+
+    sync = SyncStore(Library(tmp_path))
+    log = Log(sync.snapshot()["doc"])
+    frame = next(iter(log.of("f").values()))
+    assert frame["original"].endswith(".heic")
+    assert sync.file(frame["original"]).read_bytes() == data
+    assert sync.file(frame["preview"]).read_bytes() == (folder / "original.png").read_bytes()
     lab.send.assert_not_called()
 
 

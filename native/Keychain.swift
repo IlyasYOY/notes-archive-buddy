@@ -10,7 +10,8 @@ let service = "Notes Archive Buddy"
 #if KEYCHAIN_TEST
 let account = "test-" + UUID().uuidString
 #else
-let account = "OpenAI API"
+let pairing = CommandLine.arguments.count == 2 && CommandLine.arguments[1].hasPrefix("wifi-")
+let account = pairing ? "Wi-Fi pairing" : "OpenAI API"
 #endif
 let item: [String: Any] = [
     kSecClass as String: kSecClassGenericPassword,
@@ -51,8 +52,11 @@ func smokeTest() -> Bool {
 exit(smokeTest() ? 0 : 1)
 #else
 guard CommandLine.arguments.count == 2 else { exit(1) }
-let operation = CommandLine.arguments[1]
+let operation = pairing ? String(CommandLine.arguments[1].dropFirst(5)) : CommandLine.arguments[1]
 switch operation {
+case "forget" where pairing:
+    let status = SecItemDelete(item as CFDictionary)
+    exit(status == errSecSuccess || status == errSecItemNotFound ? 0 : 1)
 case "status", "read":
     let (status, value) = find(operation == "read")
     if status == errSecItemNotFound { exit(2) }
@@ -63,7 +67,7 @@ case "status", "read":
     }
 case "save":
     let data = FileHandle.standardInput.readDataToEndOfFile()
-    guard !data.isEmpty, data.count <= 1024, save(data) == errSecSuccess else { exit(1) }
+    guard !data.isEmpty, data.count <= (pairing ? 16384 : 1024), save(data) == errSecSuccess else { exit(1) }
 default: exit(1)
 }
 #endif

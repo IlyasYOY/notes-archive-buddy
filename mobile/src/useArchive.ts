@@ -70,6 +70,7 @@ export function useArchive() {
     };
   }, [ready, session]);
   useEffect(() => {
+    if (doc.manualTrash) return;
     const pageTime = state.ids.reduce(
       (date, k) => Math.min(date, state.page(k).trashedAt || Infinity),
       Infinity,
@@ -89,7 +90,7 @@ export function useArchive() {
     };
     check();
     return () => clearTimeout(timer);
-  }, [state, session]);
+  }, [state, session, doc.manualTrash]);
   async function recognize(ids: string[], settings: () => void, retry = false) {
     if (!key) {
       Alert.alert('Добавь ключ OpenAI', 'Сохрани ключ в настройках приложения.', [

@@ -79,6 +79,7 @@ struct Archive: Decodable, Sendable {
     let access: String
     let revision, skipped: Int
     let books: [String: Book]
+    let trashedBooks: [String: Book]?
     let frames: [Frame]
     let models: [String: Model]
     let model, effort, factory: String
@@ -129,7 +130,7 @@ struct LibraryIndex {
         switch shelf {
         case Shelf.recent: "Последние сканы"
         case Shelf.trash: "Корзина"
-        default: archive.books[shelf]?.name ?? "Тетради"
+        default: archive.books[shelf]?.name ?? archive.trashedBooks?[shelf]?.name ?? "Тетради"
         }
     }
 

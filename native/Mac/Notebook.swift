@@ -39,6 +39,7 @@ enum ReadingMode: String, CaseIterable {
 @Observable @MainActor
 final class Notebook {
     let processor: Processor
+    let wifi = WifiSync()
     @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored let thumbnails = NSCache<NSString, NSImage>()
     @ObservationIgnored private var operation: Task<Void, Never>?
@@ -140,6 +141,42 @@ final class Notebook {
         if let openedID, library?.byID[openedID] == nil { self.openedID = nil }
     }
 
+    func reloadAfterExchange() async throws {
+        try await reload()
+        if isBook && archive?.books[shelf] == nil || shelf == Shelf.inbox && library?.count(shelf) == 0 {
+            if let current = page {
+                shelf = current.info.trashed ? Shelf.trash : current.info.book
+                resolveFilter(.all)
+                anchor = current.id
+            } else {
+                go(firstShelf)
+            }
+        }
+        if let leaf = page {
+            historyRevision[leaf.id, default: 0] += 1
+            if !pages.contains(where: { $0.id == leaf.id }) && !leaf.info.cover {
+                shelf = leaf.info.trashed ? Shelf.trash : leaf.info.book
+                resolveFilter(.all)
+                anchor = leaf.id
+            }
+        } else {
+            resolveFilter(filter)
+        }
+    }
+
+    func changeTrash(book id: String? = nil, remove: Bool = false) {
+        guard canActivate, let archive else { return }
+        var args = archive.credentials
+        if let id { args["book"] = id; args["remove"] = remove }
+        else { args["action"] = "empty" }
+        perform("Обновляем корзину…") { [self] in
+            try await processor.apply("trash-sync", args)
+            try await reload()
+            if let id, remove && shelf == id { go(firstShelf) }
+            if let id, !remove { go(self.archive?.books[id] == nil ? firstShelf : id) }
+        }
+    }
+
     func perform(_ label: String, _ work: @escaping @MainActor () async throws -> Void) {
         guard busy == nil, !closing else { return }
         busy = label
@@ -161,6 +198,7 @@ final class Notebook {
 
     func shutdown() async {
         closing = true
+        await wifi.stop(self)
         queue?.stopRequested = true
         await camera?.stop()
         await operation?.value

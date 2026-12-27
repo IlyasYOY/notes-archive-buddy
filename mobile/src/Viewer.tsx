@@ -57,7 +57,7 @@ export function Viewer({
 }: ViewerProps) {
   const [manual, setManual] = useState<string | null>(null);
   const motion = useExpand(flight);
-  const current = mode === 'original' ? frame.original : page.image;
+  const current = mode === 'original' ? (frame.preview ?? frame.original) : page.image;
   const n = numberOf(page);
   const active = state === 'sending' || state === 'waiting';
   return (

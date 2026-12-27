@@ -28,6 +28,7 @@ import { collectionView, current, Filter, FilterVisit, Position, RECENT, STACK }
 import { useShelf } from './useShelf';
 import { Organizer } from './Organizer';
 import { Scan } from './Scan';
+import { useWifi, WifiPanel } from './Wifi';
 
 type Screen =
   | Location
@@ -86,6 +87,7 @@ export default function App() {
     if (explaining && !issue) explain('');
   }, [explaining, issue]);
   const [busy, setBusy] = useState(false);
+  const wifi = useWifi(session, doc, ready, busy || screen === 'edit' || screen === 'review');
   const preparing = useRef(false);
   const captured = useRef(new Set<string>());
   const origin = routes.filter((r) => locations.includes(r as Location)).at(-1) as Location;
@@ -185,8 +187,12 @@ export default function App() {
       route((r) => r.filter((k) => k !== 'page' && k !== 'history'));
     }
     if (screen === 'recent' && !shelf.recent.length) home();
+    if (origin === 'book' && !a.books.includes(bookId) && screen !== 'settings') {
+      if (page && !page.trash && screen === 'page') route(['shelf', 'recent', 'page']);
+      else home();
+    }
     if (selection && !grid.length) select(null);
-  }, [screen, page, ready, selection, grid.length, shelf.recent.length]);
+  }, [screen, page, ready, selection, grid.length, shelf.recent.length, origin, a.books, bookId]);
   useEffect(() => {
     if (
       screen === 'page' &&
@@ -413,6 +419,7 @@ export default function App() {
     if (screen === 'create' || screen === 'edit')
       return (
         <BookForm
+          manualTrash={a.manualTrash}
           book={screen === 'edit' ? volume : undefined}
           pages={screen === 'edit' ? a.ids.filter((k) => a.page(k).book === bookId && !a.page(k).trash) : []}
           get={a.page}
@@ -558,6 +565,7 @@ export default function App() {
   function landing() {
     return (
       <Landing
+        wifi={wifi}
         anchor={anchor}
         covered={viewing}
         origin={stackFinished ? 'shelf' : origin}
@@ -605,6 +613,7 @@ export default function App() {
   const viewing = !!page && (screen === 'page' || creating) && !draft;
   return (
     <View style={s.screen}>
+      <WifiPanel wifi={wifi} />
       {issue && (
         <IssuePanel
           issue={issue}

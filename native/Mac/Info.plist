@@ -12,6 +12,8 @@
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSLocalNetworkUsageDescription</key><string>Для обмена архивом с привязанным телефоном по Wi-Fi.</string>
+    <key>NSBonjourServices</key><array><string>_nab-sync._tcp</string></array>
     <key>NSCameraUsageDescription</key><string>Камера нужна для автосъёмки листов тетради. Кадры обрабатываются на этом Mac, без записи звука.</string>
 </dict>
 </plist>

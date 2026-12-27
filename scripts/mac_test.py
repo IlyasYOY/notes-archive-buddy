@@ -201,6 +201,12 @@ def bundle(home):
     with packaged(home) as call:
         assert not call("library")["frames"]
         assert (sessions / ".native.lock").exists()
+        # Exercise the bundled SSL/openssl stack without a real peer or Keychain.
+        local = {"host": "127.0.0.1", "mask": "255.0.0.0", "available": True}
+        qr = call("wifi", dict(local, action="invite"))
+        assert qr["invite"].startswith("nab1|127.0.0.1|") and qr["port"] > 0
+        assert not call("wifi", dict(local, action="cancel"))["port"]
+        assert not (sessions / ".wifi" / "pair.json").exists()
         preview = call("photo", {"orient": True}, raw)
         request = {"photo": preview["photo"], "mode": "spread", "corners": preview["corners"]}
         assert call("prepare", request)["pages"] == 2
@@ -253,6 +259,21 @@ def bundle(home):
         receipt = call("commit-frame")
         assert receipt["status"] == "saved" and receipt["pages"] == 2
         call("end")
+        # Materialise the shared journal from the old and current layouts.
+        info = call("library")
+        call("trash-sync", dict(access=info["access"], revision=info["revision"], action="empty"))
+        shared = sessions / ".wifi"
+        journal = load(shared / "index.json")
+        assert len(journal["frames"]) == 4
+        frames = {
+            e["key"]: e["value"] for e in journal["doc"]["edits"] if e["key"].startswith("f-")
+        }
+        chosen = [k for k in frames if k.endswith(".original") and frames[k].endswith(".heic")]
+        assert len(chosen) == 1
+        assert (shared / "files" / frames[chosen[0]]).read_bytes() == other[1]
+        preview = shared / "files" / frames[chosen[0].replace(".original", ".preview")]
+        assert preview.read_bytes().startswith(b"\x89PNG")
+        assert len(call("library")["frames"]) == 4
     assert not (home / "Library/Application Support/Notes Archive Buddy").exists()
     assert not list(home.rglob("*.key"))
     print("OK · автономный обработчик .app, JPEG, PNG, HEIC, оригиналы, пересборка и старый формат")

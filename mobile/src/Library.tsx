@@ -1,3 +1,4 @@
+import { WifiBadge, Wifi } from './Wifi';
 import { Carousel } from './Carousel';
 import type { Filter, Previews } from './shelf';
 import type { Shelf } from './useShelf';
@@ -18,6 +19,7 @@ export type Collection = {
   act: SheetHandler;
 };
 type Commands = {
+  wifi: Wifi;
   covered: boolean;
   close: () => void;
   settings: () => void;
@@ -38,6 +40,7 @@ type Commands = {
   anchor: React.RefObject<View | null>;
 };
 export function Landing({
+  wifi,
   covered,
   origin,
   index,
@@ -82,6 +85,7 @@ export function Landing({
     return (
       <>
         <Header title="Тетради">
+          <WifiBadge wifi={wifi} />
           <IconButton name="settings" label="Настройки" on={settings} />
         </Header>
         {index.conflicts.length > 0 && (
@@ -112,15 +116,21 @@ export function Landing({
         : quick
           ? 'Сканы'
           : inBook
-            ? volume.name
+            ? (volume?.name ?? 'Тетради')
             : 'Стопка';
   const deletedBooks = trash && index.trashedBooks.length > 0;
   const toggle = (v: Filter) => changeFilter(filter === v ? null : v);
   const confirm = () =>
-    Alert.alert('Очистить корзину?', 'Все тетради, листы и тексты из корзины будут удалены навсегда.', [
-      { text: 'Отмена', style: 'cancel' },
-      { text: 'Удалить всё', style: 'destructive', onPress: purge },
-    ]);
+    Alert.alert(
+      'Очистить корзину?',
+      index.manualTrash
+        ? 'Тетради, листы и тексты из корзины будут удалены навсегда на обоих устройствах.'
+        : 'Все тетради, листы и тексты из корзины будут удалены навсегда.',
+      [
+        { text: 'Отмена', style: 'cancel' },
+        { text: 'Удалить всё', style: 'destructive', onPress: purge },
+      ],
+    );
   return (
     <>
       <Header title={title} back={close}>

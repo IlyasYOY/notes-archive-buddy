@@ -20,6 +20,37 @@ final class Store implements AutoCloseable {
   private final Context context;
   final File media;
   final SQLiteDatabase db;
+  private final Map<String, CachedFile> wifiHashes = new HashMap<>();
+
+  private static final class CachedFile {
+
+    final long modified, size;
+    final String hash;
+
+    CachedFile(File file) throws Exception {
+      modified = file.lastModified();
+      size = file.length();
+      hash = WifiProtocol.digest(file);
+    }
+  }
+
+  // Only used on the serial Wi-Fi lane. Content is immutable by name.
+  JSONObject inventory(Set<String> names) throws Exception {
+    wifiHashes.keySet().retainAll(names);
+    JSONObject result = new JSONObject();
+    for (String name : names) {
+      File source = file(name);
+      CachedFile entry = wifiHashes.get(name);
+      if (entry == null || entry.modified != source.lastModified() || entry.size != source.length()) {
+        if (!source.isFile() || source.length() == 0) throw new IOException();
+        entry = new CachedFile(source);
+        wifiHashes.put(name, entry);
+      }
+      result.put(name, new JSONObject().put("size", entry.size).put("hash", entry.hash));
+    }
+    return result;
+  }
+
   // A ZIP reads an immutable revision. No media reclamation may run while its
   // files are being streamed. Appending new scans is independent of that lock.
   static final Object transfers = new Object();
@@ -34,11 +65,13 @@ final class Store implements AutoCloseable {
     db.execSQL("CREATE TABLE IF NOT EXISTS metadata (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL)");
     db.execSQL("INSERT OR IGNORE INTO metadata VALUES(1,0)");
     db.execSQL("CREATE TABLE IF NOT EXISTS discarded (name TEXT PRIMARY KEY)");
+    db.execSQL("CREATE TABLE IF NOT EXISTS shared_archive (enabled INTEGER PRIMARY KEY)");
+    db.execSQL("CREATE TABLE IF NOT EXISTS wifi_stage (name TEXT PRIMARY KEY)");
     Requests.init(db);
   }
 
   File file(String name) throws IOException {
-    if (!name.matches("[a-f0-9-]{36}\\.(png|jpg)")) throw new IOException("Неверное имя файла");
+    if (!name.matches("[a-f0-9-]{36}\\.(png|jpg|heic)")) throw new IOException("Неверное имя файла");
     return new File(media, name);
   }
 
@@ -51,8 +84,31 @@ final class Store implements AutoCloseable {
     return b.toString();
   }
 
+  boolean manualTrash() {
+    return android.database.DatabaseUtils.longForQuery(db, "SELECT count(*) FROM shared_archive", null) > 0;
+  }
+
   long revision() {
     return android.database.DatabaseUtils.longForQuery(db, "SELECT revision FROM metadata WHERE id=1", null);
+  }
+
+  Set<String> staged() {
+    Set<String> names = new HashSet<>();
+    try (var c = db.rawQuery("SELECT name FROM wifi_stage", null)) {
+      while (c.moveToNext()) names.add(c.getString(0));
+    }
+    return names;
+  }
+
+  void finishStaging() throws Exception {
+    synchronized (transfers) {
+      new Requests(this).transaction(() -> {
+        db.execSQL("INSERT OR IGNORE INTO discarded SELECT name FROM wifi_stage");
+        db.delete("wifi_stage", null, null);
+        return null;
+      });
+      Expiry.collect(this);
+    }
   }
 
   String snapshot() throws Exception {
@@ -68,6 +124,15 @@ final class Store implements AutoCloseable {
   }
 
   void write(String json) {
+    if (json.contains("\"manualTrash\"")) {
+      try {
+        if (new JSONObject(json).optBoolean("manualTrash")) db.execSQL(
+          "INSERT OR IGNORE INTO shared_archive VALUES(1)"
+        );
+      } catch (JSONException e) {
+        throw new IllegalArgumentException(e);
+      }
+    }
     db.delete("library", null, null);
     for (int start = 0; start < json.length(); ) {
       int end = Math.min(start + 128000, json.length());
