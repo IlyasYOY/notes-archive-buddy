@@ -17,6 +17,9 @@ def main():
         folder = app / "src/androidTest/assets"
         folder.mkdir(parents=True, exist_ok=True)
         assert cv.imwrite(str(folder / "spread.jpg"), spread)
+        # Small, visually distinct test scans for the disposable Android library.
+        for i in range(12):
+            assert cv.imwrite(str(folder / f"page{i}.jpg"), paper(i)[0])
         for i in range(1, 5):
             pair = [paper(2 * i)[0], paper(2 * i + 1)[0]]
             if i == 2:
@@ -30,6 +33,10 @@ def main():
         sensor[440:1160, 60:600] = cv.resize(spread, (540, 720), interpolation=cv.INTER_AREA)
         VAR.mkdir(parents=True, exist_ok=True)
         assert cv.imwrite(str(VAR / "camera.jpg"), sensor)
+        # Optional second imagefile sensor for changing spreads mid-request.
+        second = scene(paper(6)[0], paper(7)[0], size=(1200, 1600))
+        sensor[440:1160, 60:600] = cv.resize(second, (540, 720), interpolation=cv.INTER_AREA)
+        assert cv.imwrite(str(VAR / "camera-next.jpg"), sensor)
     else:
         model = verified_model("orientation") / "inference.onnx"
         folder = app / "build/generated/assets"

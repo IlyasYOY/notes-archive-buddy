@@ -156,6 +156,11 @@ final class ScanGate {
     resumeAt = now + PAGE_TURN_MS;
   }
 
+  void allowRetake() {
+    last = null;
+    reset();
+  }
+
   void reset() {
     tracker.clear();
     paused = false;

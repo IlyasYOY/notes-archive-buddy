@@ -26,7 +26,7 @@ public final class Buddy extends Application implements ReactApplication {
           }
 
           public List<ViewManager> createViewManagers(ReactApplicationContext context) {
-            return Collections.singletonList(new Scanner.Manager());
+            return Arrays.asList(new Scanner.Manager(), new SheetSurface.Manager(), new Glyph.Manager());
           }
         }
       );
@@ -39,6 +39,8 @@ public final class Buddy extends Application implements ReactApplication {
 
   public void onCreate() {
     super.onCreate();
+    Logbook.start(this);
+    RecognitionService.cleanRotations(this);
     try {
       SoLoader.init(this, OpenSourceMergedSoMapping.INSTANCE);
     } catch (IOException error) {

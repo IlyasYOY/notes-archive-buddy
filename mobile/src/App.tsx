@@ -1,667 +1,382 @@
-import React, { useEffect, useState, useRef } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  BackHandler,
-  Clipboard,
-  Modal,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, BackHandler, Modal, Text, View, ToastAndroid, Platform } from 'react-native';
 import {
   addFrame,
   Archive,
-  empty,
-  media,
-  merge,
-  parseAnswer,
+  history,
+  moveSheets,
   patch,
   uid,
   view,
-  previous,
-  numberOf,
-  status,
-  instructions,
+  saveBook,
+  setBookTrash,
+  rotateScan,
 } from './archive';
-import {
-  Body,
-  Btn,
-  Empty,
-  Field,
-  Header,
-  Picture,
-  Row,
-  Sheets,
-  Volume,
-  styles as s,
-  green,
-  ink,
-  native,
-  paper,
-  sand,
-} from './ui';
+import { neighbor } from './turn';
+import type { Exit } from './useExpand';
+import { canRequest } from './session';
+import { fail, useArchive } from './useArchive';
+import { Btn, Body, Header, Picture, styles as s, green, native, paper } from './ui';
 import { BookForm, Preferences } from './Forms';
+import { ChoiceGrid, SheetHandler } from './Deck';
+import { Editor, Draft } from './Editor';
+import { Landing, Location } from './Library';
+import { IssuePanel } from './IssuePanel';
+import { Viewer, Mode, History } from './Viewer';
+import { IconButton } from './Icon';
+import { collectionView, current, Filter, Position, RECENT, STACK } from './shelf';
+import { useShelf } from './useShelf';
+import { Organizer } from './Organizer';
 import { Scan } from './Scan';
 
 type Screen =
-  | 'shelf'
-  | 'stack'
-  | 'book'
+  | Location
+  | 'organize'
   | 'settings'
-  | 'edit'
   | 'create'
-  | 'scan'
-  | 'page'
-  | 'import'
+  | 'edit'
+  | 'review'
   | 'history'
-  | 'review';
-type Draft = {
-  source: string;
-  full: boolean;
-  turns: number;
-  split: number;
-  images: string[];
-  mode: 'import' | 'rotate' | 'split';
-};
-const filters = ['Все', 'Без текста', 'Распознано', 'Проверить', 'Корзина'];
-const fail = (e: any) => Alert.alert('Не удалось завершить', e?.message || 'Попробуй ещё раз');
-const short = (v: any) => (typeof v === 'object' ? JSON.stringify(v) : String(v || '—'));
+  | 'page'
+  | 'scan'
+  | 'photoPicker';
+const locations: Location[] = ['shelf', 'recent', 'stack', 'book', 'trash', 'quick'];
+const toast = (message: string) => ToastAndroid.show(message, ToastAndroid.SHORT);
 
 export default function App() {
-  const [doc, setDoc] = useState<Archive>(empty),
-    db = useRef(doc);
-  const [ready, setReady] = useState(false),
-    [key, setKey] = useState(false);
-  const [routes, setRoutes] = useState<Screen[]>(['shelf']);
+  const {
+    state: a,
+    ready,
+    open: reload,
+    problem,
+    key,
+    setKey,
+    doc,
+    queue,
+    session,
+    status,
+    problemFor,
+    recognize,
+  } = useArchive();
+  const [routes, route] = useState<Screen[]>(['shelf']);
   const screen = routes[routes.length - 1];
-  const [book, setBook] = useState(''),
-    [id, setId] = useState(''),
-    [filter, setFilter] = useState('Все');
-  const [selected, select] = useState<string[] | null>(null),
-    [moving, move] = useState(false);
-  const [toast, notify] = useState(''),
-    [destination, dest] = useState('');
-  const [tab, show] = useState('Скан'),
-    [zoom, enlarge] = useState(false),
-    [manual, number] = useState<string | null>(null);
-  const [draft, preview] = useState<Draft | null>(null),
-    [busy, setBusy] = useState(''),
-    [queue, progress] = useState('');
-  const lock = useRef(false),
-    stop = useRef(false);
-  const { height, width } = useWindowDimensions();
-  const a = React.useMemo(() => view(doc), [doc]);
-  const stack = a.group(''),
-    p = a.page(id),
-    frame = p && a.frame(p.frame),
-    volume = a.book(book);
-  const go = (to: Screen) => {
-    notify('');
-    setRoutes((r) => [...r, to]);
-  };
-  function home(to: 'stack' | 'shelf' | 'book', target = '') {
-    setBook(target);
-    notify('');
-    setFilter('Все');
+  useEffect(() => {
+    native.screen(screen);
+  }, [screen]);
+  const [bookId, book] = useState('');
+  const [filters, setFilters] = useState<Record<string, Filter>>({});
+  const [positions, position] = useState<Record<string, Position>>({});
+  const shelf = useShelf(a, ready);
+  const [selection, select] = useState<{ ids: string[]; chosen: string[]; top: string } | null>(null);
+  const [moving, move] = useState(false);
+  const [id, setId] = useState('');
+  const [mode, setMode] = useState<Mode>('scan');
+  const anchor = useRef<View>(null);
+  const animateOpen = useRef(false);
+  const [closing, closePage] = useState<Exit | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [explaining, explain] = useState('');
+  const issue = explaining ? problemFor(explaining) : undefined;
+  useEffect(() => {
+    if (explaining && !issue) explain('');
+  }, [explaining, issue]);
+  const [busy, setBusy] = useState(false);
+  const preparing = useRef(false);
+  const captured = useRef(new Set<string>());
+  const origin = routes.filter((r) => locations.includes(r as Location)).at(-1) as Location;
+  const target = origin === 'book' ? bookId : '';
+  const scope = origin + target;
+  const { stack, recent } = shelf;
+  // Only the unfiltered collection can end a visit to the stack.
+  const stackFinished = origin === STACK && !stack.length;
+  const pending = routes.includes('scan') ? stack.filter((k) => status(k) !== 'done') : [];
+  const done = (k: string) => status(k) === 'done';
+  const onShelf = origin === 'shelf' || stackFinished;
+  function list(key: string, all: string[], preview = false) {
+    return collectionView(key, all, filters[key] ?? null, positions, done, preview);
+  }
+  const looseView = list(STACK, onShelf || origin === STACK ? stack : [], onShelf);
+  const recentView = list(RECENT, onShelf || origin === RECENT ? recent : [], onShelf);
+  // Never reset filters while viewing or selecting pages. A background
+  // recognition can also remove the last match while the shelf is visible.
+  const clearStack = ready && screen === 'shelf' && !!filters.stack && !looseView.filter;
+  const clearRecent = ready && screen === 'shelf' && !!filters.recent && !recentView.filter;
+  useEffect(() => {
+    if (clearStack || clearRecent) {
+      setFilters((prev) => ({
+        ...prev,
+        ...(clearStack && { stack: null }),
+        ...(clearRecent && { recent: null }),
+      }));
+    }
+  }, [clearStack, clearRecent]);
+  const { ids, filter, location, top } =
+    origin === STACK
+      ? looseView
+      : origin === RECENT
+        ? recentView
+        : list(
+            scope,
+            origin === 'shelf'
+              ? []
+              : origin === 'quick'
+                ? pending
+                : origin === 'trash'
+                  ? a.ids
+                      .filter((k) => a.page(k).trash && !a.bundled.has(k))
+                      .sort((x, y) => a.page(y).trashedAt - a.page(x).trashedAt)
+                  : a.group(target),
+          );
+  const page = a.page(id);
+  const frame = page && a.frame(page.frame);
+  const grid = selection?.ids.filter((k) => a.page(k) && a.page(k).trash === (origin === 'trash')) ?? [];
+  const selected = selection?.chosen.filter((k) => grid.includes(k)) ?? [];
+  const transfer = selection ? selected : [id];
+  const remember = (k: string) => position((old) => ({ ...old, [location]: { ids, top: k } }));
+  function push(to: Screen) {
+    if (screen === 'page' && to !== 'create') animateOpen.current = false;
+    route((r) => [...r, to]);
+  }
+  const pop = () => route((r) => (r.length > 1 ? r.slice(0, -1) : r));
+  function home() {
+    closePage(null);
     select(null);
     move(false);
-    preview(null);
-    setRoutes(to === 'book' ? ['shelf', 'book'] : [to]);
-  }
-  function open(k: string) {
-    setId(k);
-    number(null);
-    show('Скан');
-    preview(null);
-    go('page');
+    route(['shelf']);
   }
   function back() {
-    if (lock.current) return true;
+    if (preparing.current || closing) return true;
     if (moving) move(false);
-    else if (draft && screen !== 'import') preview(null);
-    else if (manual !== null) number(null);
-    else if (selected && screen !== 'create') select(null);
-    else if (routes.length > 1) {
-      preview(null);
-      setRoutes((r) => r.slice(0, -1));
-    } else if (screen === 'stack') home('shelf');
+    else if (draft) {
+      setDraft(null);
+      pop();
+    } else if (screen === 'page') closePage(top === id ? 'back' : 'fade');
+    else if (screen === 'create' || screen === 'settings' || screen === 'history' || screen === 'review')
+      pop();
+    else if (selection) select(null);
+    else if (routes.length > 1) pop();
     else return false;
     return true;
   }
   useEffect(() => {
-    if (screen === 'scan') return; // The scanner finishes its pending save before navigating.
-    const listener = BackHandler.addEventListener('hardwareBackPress', back);
-    return () => listener.remove();
+    if (screen === 'scan') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', back);
+    return () => sub.remove();
   });
   useEffect(() => {
-    Promise.all([native.load(), native.hasKey()])
-      .then(async ([raw, has]) => {
-        db.current = raw ? JSON.parse(raw) : empty();
-        await native.prune(JSON.stringify(media(db.current)));
-        setDoc(db.current);
-        setKey(has);
-        setReady(true);
-      })
-      .catch(fail);
-  }, []);
+    if (!ready) return;
+    if ((screen === 'history' || screen === 'page') && !page) {
+      closePage(null);
+      setDraft(null);
+      move(false);
+      route((r) => r.filter((k) => k !== 'page' && k !== 'history'));
+    }
+    if (screen === 'recent' && !shelf.recent.length) home();
+    if (selection && !grid.length) select(null);
+  }, [screen, page, ready, selection, grid.length, shelf.recent.length]);
   useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => notify(''), 4500);
-    return () => clearTimeout(t);
-  }, [toast]);
-  async function save(next: Archive) {
-    await native.save(JSON.stringify(next), JSON.stringify(media(next)));
-    db.current = next;
-    setDoc(next);
-  }
-  async function task(label: string, run: () => Promise<void>) {
-    if (lock.current) return;
-    lock.current = true;
-    setBusy(label);
+    if (
+      screen === 'page' &&
+      page &&
+      !closing &&
+      !moving &&
+      !explaining &&
+      !page.trash &&
+      !a.cover(id) &&
+      (origin === 'quick' || filter) &&
+      (origin === 'recent' || page.book === target) &&
+      !ids.includes(id)
+    )
+      closePage('fade');
+  }, [screen, page, closing, moving, explaining, a, id, origin, filter, target, ids]);
+  async function task(job: () => Promise<void>) {
+    if (preparing.current) return;
+    preparing.current = true;
+    setBusy(true);
     try {
-      await run();
+      await job();
     } catch (e) {
       fail(e);
     } finally {
-      lock.current = false;
-      setBusy('');
-      progress('');
+      preparing.current = false;
+      setBusy(false);
     }
   }
-  const update = (fields: Record<string, object>, done?: () => void) =>
-    task('Сохраняю…', async () => {
-      await save(patch(db.current, fields));
-      done?.();
-    });
-  function batch(ids: string[], change: object, to = '') {
-    const ops: Record<string, object> = {};
-    for (const k of ids) {
-      ops[k] = change;
-      if (a.cover(k)) ops[a.page(k).book] = { cover: '' };
+  const update = (change: (doc: Archive) => Archive, done?: (saved: Archive) => void) =>
+    session.change(change).then(done).catch(fail);
+  const settings = () => push('settings');
+  function finishTransfer(saved: Archive, to: string) {
+    select(null);
+    move(false);
+    const inViewer = screen === 'page' || (screen === 'create' && routes.at(-2) === 'page');
+    if (origin === STACK && !view(saved).group('').length) {
+      // The stack card disappears. Falling back to its neighbour is correct
+      // for trash, but a move must land on the actual destination book.
+      if (to) shelf.show(to);
+      if (!inViewer) return home();
     }
-    update(ops, () => {
-      select(null);
-      move(false);
-      if (screen === 'page') setRoutes((r) => r.slice(0, -1));
-      dest(to);
-      notify(to ? 'Перенесено в «' + a.book(to).name + '»' : 'Готово');
-    });
+    if (screen === 'create') pop();
+    if (inViewer) closePage(to ? 'move' : 'fade');
   }
-  function toggle(k: string) {
-    select((prev) => (prev?.includes(k) ? prev.filter((x) => x !== k) : [...(prev || []), k]));
+  function batch(affected: string[], change: { book: string } | { trash: boolean }) {
+    const snapshot = affected.map((k) => [k, a.page(k)?.version]);
+    const remaining = ids.filter((k) => !affected.includes(k));
+    const neighbor = current({ ids, top: screen === 'page' ? id : top }, remaining);
+    update(
+      (d) => {
+        const v = view(d);
+        const valid = snapshot.filter(([k, ver]) => v.page(k)?.version === ver).map(([k]) => k);
+        if (
+          'book' in change &&
+          (valid.length !== affected.length || (change.book && !v.books.includes(change.book)))
+        )
+          throw Error('Не удалось перенести лист. Проверь тетрадь.');
+        return moveSheets(d, valid, change);
+      },
+      (saved) => {
+        if (neighbor) remember(neighbor);
+        finishTransfer(saved, 'book' in change ? change.book : '');
+      },
+    );
   }
-  function recognize(ids: string[]) {
-    if (!key) {
-      Alert.alert('Добавь ключ OpenAI', 'Сохрани ключ в настройках приложения.', [
-        { text: 'Закрыть' },
-        {
-          text: 'Настройки',
-          onPress: () => {
-            select(null);
-            go('settings');
-          },
-        },
-      ]);
-      return;
+  function open(k: string, tab: Mode = 'scan') {
+    if (ids.includes(k)) remember(k);
+    setId(k);
+    setMode(tab);
+    if (screen !== 'page') {
+      animateOpen.current = tab === 'scan' && k === top;
+      push('page');
     }
-    stop.current = false;
-    task('Распознаю…', async () => {
-      for (let i = 0; i < ids.length && !stop.current; i++) {
-        const k = ids[i],
-          page = a.page(k);
-        progress(i + 1 + ' из ' + ids.length);
-        const raw = await native.recognize(
-          page.image,
-          JSON.stringify(instructions(a.settings, a.book(page.book))),
-        );
-        const answer = parseAnswer(raw, a.settings.model);
-        await save(patch(db.current, { [k]: { answer } }));
-        if (screen === 'page') show('Текст');
-        if (answer.partial) {
-          Alert.alert('Ответ неполный', 'Очередь остановлена. Проверь сохранённый текст.');
-          break;
-        }
-      }
-      select(null);
-    });
   }
-  function photo() {
-    task('Открываю фото…', async () => {
-      const source = await native.pick(0, '[]');
-      if (!source) return;
-      const d: Draft = { source, mode: 'import', full: false, split: -1, turns: -1, images: [] };
+  const act: SheetHandler = (k, image, event) => {
+    const p = a.page(k);
+    if (!p || p.image !== image || selection || moving || draft || busy || closing) return;
+    if (k !== (screen === 'page' ? id : top)) return;
+    const idx = ids.indexOf(k);
+    if (event === 'issue') explain(k);
+    if (event === 'open') open(k);
+    if (event === 'select' && idx >= 0) select({ ids, chosen: [k], top: k });
+    if (screen !== 'page' && (event === 'prev' || event === 'next')) {
+      const next = neighbor(ids, k, event === 'prev' ? -1 : 1);
+      if (next && idx >= 0) remember(next);
+    }
+    if (!p.trash) {
+      if (event === 'trash') batch([k], { trash: true });
+      if (event === 'text' && p.answer) open(k, 'text');
+      if (event === 'send' && status(k) === 'blank') void recognize([k], settings);
+    }
+  };
+  async function photo() {
+    await task(async () => {
+      // Keep Scan mounted but paused until both the picker and editor close.
+      push('photoPicker');
       try {
-        d.images = JSON.parse(await native.prepare(source, false, -1, -1, false));
-      } catch (e: any) {
-        if (e.message !== 'Не видны края бумаги') throw e;
-        d.full = true;
-        d.images = JSON.parse(await native.prepare(source, true, -1, -1, false));
+        const source = await native.pick(0);
+        if (!source) return pop();
+        let full = false,
+          images;
+        try {
+          images = await native.prepare(source, false);
+        } catch (e) {
+          if (!(e instanceof Error) || e.message !== 'Не видны края бумаги') throw e;
+          full = true;
+          images = await native.prepare(source, true);
+        }
+        setDraft({ source, full, images: JSON.parse(images) });
+      } catch (e) {
+        pop();
+        throw e;
       }
-      preview(d);
-      go('import');
-    });
-  }
-  function changePreview(d: Draft) {
-    task('Готовлю скан…', async () => {
-      d.images = JSON.parse(
-        await native.prepare(d.source, d.full, d.turns, d.split, d.mode === 'rotate'),
-      );
-      preview(d);
     });
   }
   function confirm(d: Draft) {
-    task('Сохраняю…', async () => {
-      if (d.mode === 'rotate') await save(patch(doc, { [id]: { image: d.images[0] } }));
-      else
-        await save(addFrame(doc, d.source, d.images, d.full, d.mode === 'split' ? p.frame : undefined));
-      preview(null);
-      show('Скан');
-      if (d.mode !== 'rotate') home('stack');
+    task(async () => {
+      const result = await session.change((old) => addFrame(old, d.source, d.images, d.full));
+      setDraft(null);
+      setMode('scan');
+      const after = view(result);
+      const k = after.ids.find((k) => after.page(k).image === d.images[0]);
+      if (k) position((prev) => ({ ...prev, 'stack/': { top: k, ids: after.group('') } }));
+      setFilters((prev) => ({ ...prev, stack: null }));
+      shelf.show(STACK);
+      route(['shelf', STACK]);
     });
   }
-  function backup(mode: number) {
-    task(mode === 1 ? 'Создаю копию…' : 'Проверяю копию…', async () => {
-      const result = await native.pick(mode, JSON.stringify(media(doc)));
-      if (!result) return;
-      if (mode === 1) {
-        Alert.alert('Копия сохранена');
-        return;
+  function backup(which: 1 | 2) {
+    task(async () => {
+      const data = await native.pick(which);
+      if (!data) return;
+      if (which === 1) {
+        await session.refresh(true);
+        await native.exportFile();
+        toast('Копия сохранена');
+      } else {
+        await session.restore(data);
+        toast('Архив объединён');
+        home();
       }
-      const incoming = JSON.parse(result);
-      const next = merge(doc, incoming.library);
-      if (
-        !media(incoming.library).every((f) => Object.prototype.hasOwnProperty.call(incoming.hashes, f))
-      )
-        throw Error('В копии отсутствуют изображения');
-      await save(next);
-      home('shelf');
-      notify('Архив объединён');
-      dest('');
     });
   }
-  function editor(d: Draft) {
-    const rotate = d.mode === 'rotate',
-      turns = d.turns < 0 ? -1 - d.turns : d.turns;
+  function choices() {
+    if (!selection) return null;
+    const eligible = selected.filter((k) => canRequest(status(k)));
     return (
-      <>
-        <Header title={d.mode === 'import' ? 'Импорт фото' : 'Коррекция'} back={back} />
-        <Body>
-          <View
-            style={{
-              height: height * 0.42,
-              backgroundColor: sand,
-              borderRadius: 14,
-              padding: 10,
-              flexDirection: 'row',
-              gap: 5,
-            }}
-          >
-            {d.images.map((f) => (
-              <View key={f} style={{ flex: 1 }}>
-                <Picture name={f} />
-              </View>
-            ))}
-          </View>
-          <Row>
-            <Btn
-              label="↶ Влево"
-              wide
-              on={() =>
-                changePreview({ ...d, turns: d.turns < 0 ? -1 - ((turns + 1) % 4) : (turns + 1) % 4 })
-              }
+      <ChoiceGrid
+        ids={grid}
+        selected={selected}
+        initial={selection.top}
+        explain={explain}
+        get={a.page}
+        status={status}
+        close={() => select(null)}
+        all={() => select({ ...selection, chosen: selected.length === grid.length ? [] : grid })}
+        toggle={(k) =>
+          select({
+            ...selection,
+            chosen: selected.includes(k) ? selected.filter((id) => id !== k) : [...selected, k],
+          })
+        }
+      >
+        {origin === 'trash' ? (
+          <IconButton
+            name="restore"
+            label="Восстановить выбранные"
+            disabled={!selected.length}
+            on={() => batch(selected, { trash: false })}
+          />
+        ) : (
+          <>
+            <IconButton name="move" label="Перенести" disabled={!selected.length} on={() => move(true)} />
+            <IconButton
+              name="send"
+              primary
+              label="Распознать выбранные"
+              disabled={!eligible.length}
+              on={() => void recognize(eligible, settings, true)}
             />
-            <Btn
-              label="Вправо ↷"
-              wide
-              on={() =>
-                changePreview({ ...d, turns: d.turns < 0 ? -1 - ((turns + 3) % 4) : (turns + 3) % 4 })
-              }
+            <IconButton
+              name="trash"
+              danger
+              label="В корзину"
+              disabled={!selected.length}
+              on={() => batch(selected, { trash: true })}
             />
-          </Row>
-          {!rotate && (
-            <>
-              <Row>
-                <Btn label="Всё фото" active={d.full} on={() => changePreview({ ...d, full: true })} />
-                <Btn label="По краям" active={!d.full} on={() => changePreview({ ...d, full: false })} />
-              </Row>
-              <Row>
-                {[-1, 0, 50].map((v, i) => (
-                  <Btn
-                    key={v}
-                    label={['Авто', 'Лист', 'Разворот'][i]}
-                    primary={v < 1 ? d.split === v : d.split > 0}
-                    on={() => changePreview({ ...d, split: v })}
-                  />
-                ))}
-              </Row>
-              {d.split > 0 && (
-                <Row>
-                  <Btn
-                    label="−"
-                    disabled={d.split <= 30}
-                    on={() => changePreview({ ...d, split: d.split - 2 })}
-                  />
-                  <Text style={s.sub}>Сгиб · {d.split}%</Text>
-                  <Btn
-                    label="+"
-                    disabled={d.split >= 70}
-                    on={() => changePreview({ ...d, split: d.split + 2 })}
-                  />
-                </Row>
-              )}
-              {d.mode === 'split' && (
-                <Text style={s.sub}>
-                  Прежние сканы, текст и номера останутся в истории. Новые листы появятся в стопке.
-                </Text>
-              )}
-            </>
-          )}
-          <Row>
-            <Btn label="Отмена" on={back} />
-            <Btn wide primary label="Сохранить" on={() => confirm(d)} />
-          </Row>
-        </Body>
-      </>
-    );
-  }
-  function page() {
-    if (!p) return null;
-    const n = numberOf(p),
-      history = previous(doc, id),
-      current = tab === 'Оригинал' ? frame.original : p.image;
-    const original = {
-      mode: 'rotate' as const,
-      source: p.image,
-      full: true,
-      split: 0,
-      images: [p.image],
-      turns: 0,
-    };
-    return (
-      <>
-        <Header title={n ? 'Лист ' + n : 'Лист'} back={back}>
-          <Text style={s.sub}>{status(p)}</Text>
-        </Header>
-        <Body>
-          <Row>
-            {['Скан', 'Оригинал', 'Текст'].map((t) => (
-              <Btn label={t} key={t} wide primary={tab === t} on={() => show(t)} />
-            ))}
-          </Row>
-          {tab === 'Текст' ? (
-            <View style={s.panel}>
-              <Text
-                selectable
-                style={{ fontFamily: 'monospace', fontSize: 15, color: ink, lineHeight: 23 }}
-              >
-                {p.answer ? p.answer.text || 'Текста нет' : 'Лист ещё не распознан'}
-              </Text>
-              {!!p.answer?.text && (
-                <Btn
-                  label="Скопировать Markdown"
-                  on={() => {
-                    Clipboard.setString(p.answer!.text);
-                    dest('');
-                    notify('Скопировано');
-                  }}
-                />
-              )}
-            </View>
-          ) : (
-            <Pressable
-              onPress={() => enlarge(true)}
-              accessibilityLabel="Увеличить"
-              style={{ height: height * 0.49, backgroundColor: sand, borderRadius: 15, padding: 8 }}
-            >
-              <Picture name={current} />
-            </Pressable>
-          )}
-          <Modal visible={zoom} onRequestClose={() => enlarge(false)}>
-            <Header title="Просмотр" back={() => enlarge(false)} />
-            <ScrollView horizontal>
-              <ScrollView>
-                <View style={{ width: width * 2.4, height: width * 3.4 }}>
-                  <Picture name={current} />
-                </View>
-              </ScrollView>
-            </ScrollView>
-          </Modal>
-          {p.trash ? (
-            <Btn label="Восстановить" on={() => batch([id], { trash: false })} />
-          ) : (
-            <>
-              <Row>
-                <Btn
-                  wide
-                  primary
-                  label={p.answer ? 'Повторить' : 'Распознать'}
-                  on={() => recognize([id])}
-                />
-                <Btn label="Коррекция" on={() => changePreview(original)} />
-              </Row>
-              {manual === null ? (
-                <Btn label={n ? 'Изменить номер' : 'Указать номер'} on={() => number(n)} />
-              ) : (
-                <>
-                  <Field
-                    placeholder="Номер на бумаге"
-                    numeric
-                    value={manual}
-                    change={(v) => number(v.replace(/\D/g, '').slice(0, 6))}
-                  />
-                  <Row>
-                    <Btn
-                      label="Сохранить номер"
-                      on={() => update({ [id]: { manual } }, () => number(null))}
-                    />
-                    <Btn label="Отмена" on={() => number(null)} />
-                  </Row>
-                </>
-              )}
-              {p.book ? (
-                <Btn
-                  primary={p.answer?.cover}
-                  label={a.cover(id) ? 'Вернуть в тетрадь' : 'Сделать обложкой'}
-                  on={() =>
-                    update({ [p.book]: { cover: a.cover(id) ? '' : id } }, () =>
-                      setRoutes((r) => r.slice(0, -1)),
-                    )
-                  }
-                />
-              ) : null}
-              <Btn label="Перенести" on={() => move(true)} />
-              {frame.active.every((k) => stack.includes(k)) && (
-                <Btn
-                  label="Разделить заново"
-                  on={() =>
-                    changePreview({
-                      source: frame.original,
-                      split: 50,
-                      full: frame.full,
-                      turns: -1,
-                      images: [],
-                      mode: 'split',
-                    })
-                  }
-                />
-              )}
-              <Btn label="В корзину" danger on={() => batch([id], { trash: true })} />
-            </>
-          )}
-          {!!history.length && <Btn label="История разделения" on={() => go('history')} />}
-        </Body>
-      </>
-    );
-  }
-  const cards = (ids: string[], canSelect = false) => (
-    <Sheets
-      ids={ids}
-      get={a.page}
-      selected={canSelect ? (selected ?? undefined) : undefined}
-      open={canSelect && selected ? toggle : open}
-      choose={canSelect ? toggle : undefined}
-    />
-  );
-  function shelf() {
-    return (
-      <>
-        <Header title="Тетради">
-          <Btn label="Настройки" quiet on={() => go('settings')} />
-          <Btn label="＋" primary on={() => go('create')} />
-        </Header>
-        <Body>
-          {a.conflicts.length > 0 && (
-            <Btn label={'Проверить изменения · ' + a.conflicts.length} on={() => go('review')} />
-          )}
-          {a.books.length ? (
-            <View style={s.grid}>
-              {a.books.map((k) => {
-                const b = a.book(k);
-                return (
-                  <Volume
-                    key={k}
-                    book={b}
-                    count={a.group(k).length}
-                    cover={a.page(b.cover)?.image}
-                    open={() => home('book', k)}
-                  />
-                );
-              })}
-            </View>
-          ) : (
-            <Empty
-              title="Первая тетрадь"
-              text="Создай тетрадь сейчас или начни со сканирования. Новые листы попадут в стопку."
-            >
-              <Btn label="Создать тетрадь" primary on={() => go('create')} />
-            </Empty>
-          )}
-          {a.ids.length > 0 && (
-            <>
-              <Text style={s.heading}>Последние сканы</Text>
-              {cards(a.ids.filter((k) => !a.page(k).trash && !a.cover(k)).slice(0, 4))}
-            </>
-          )}
-        </Body>
-      </>
-    );
-  }
-  function list() {
-    const all = a.ids.filter((k) => a.page(k).book === book && !a.cover(k));
-    const subset = (f: string) =>
-      all.filter((k) => {
-        const x = a.page(k);
-        return f === 'Корзина' ? x.trash : !x.trash && (f === 'Все' || status(x) === f);
-      });
-    const visible = subset(filter),
-      chosen = selected ?? [],
-      pending = chosen.filter((k) => !a.page(k).answer);
-    return (
-      <>
-        <Header title={book ? volume.name : 'Стопка'} back={book ? () => home('shelf') : undefined}>
-          {!selected && (
-            <Btn label={book ? 'Изменить' : 'Из фото'} quiet on={book ? () => go('edit') : photo} />
-          )}
-          {!!all.length && (
-            <Btn label={selected ? 'Готово' : 'Выбрать'} on={() => select(selected ? null : [])} />
-          )}
-        </Header>
-        <Body>
-          {!!volume?.cover && !selected && <Btn label="Открыть обложку" on={() => open(volume.cover)} />}
-          {selected ? (
-            <View style={s.between}>
-              <Text style={s.heading}>Выбрано · {chosen.length}</Text>
-              <Btn
-                label={chosen.length === visible.length ? '✓ Все' : 'Выбрать все'}
-                on={() => select(chosen.length === visible.length ? [] : visible)}
-              />
-            </View>
-          ) : (
-            !!all.length && (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 6 }}
-              >
-                {filters.map((f) => (
-                  <Btn
-                    key={f}
-                    label={f + '  ' + subset(f).length}
-                    primary={filter === f}
-                    on={() => setFilter(f)}
-                  />
-                ))}
-              </ScrollView>
-            )
-          )}
-          {visible.length ? (
-            cards(visible, true)
-          ) : (
-            <Empty
-              title={
-                filter !== 'Все' ? 'Здесь пока пусто' : book ? 'Пока нет листов' : 'Стопка разобрана'
-              }
-              text={
-                filter !== 'Все'
-                  ? 'Выбери другой фильтр.'
-                  : book
-                    ? 'Перенеси листы из стопки в эту тетрадь.'
-                    : 'Отсканируй разворот или добавь фото.'
-              }
-            />
-          )}
-        </Body>
-        {selected && (
-          <View style={{ padding: 12, gap: 8, backgroundColor: paper }}>
-            {filter === 'Корзина' ? (
-              <Btn
-                label="Восстановить"
-                disabled={!chosen.length}
-                on={() => batch(chosen, { trash: false })}
-              />
-            ) : (
-              <>
-                <Row>
-                  <Btn label="Перенести" wide primary disabled={!chosen.length} on={() => move(true)} />
-                  <Btn
-                    label="В корзину"
-                    danger
-                    disabled={!chosen.length}
-                    on={() => batch(chosen, { trash: true })}
-                  />
-                </Row>
-                <Btn
-                  label={'Распознать · ' + pending.length}
-                  disabled={!pending.length}
-                  on={() => recognize(pending)}
-                />
-              </>
-            )}
-          </View>
+          </>
         )}
-      </>
+      </ChoiceGrid>
     );
   }
+  const volume = a.book(bookId);
   function content() {
     if (!ready)
       return (
         <View style={{ flex: 1, justifyContent: 'center' }}>
-          <ActivityIndicator color={green} />
+          {problem ? <Btn label="Повторить открытие" on={reload} /> : <ActivityIndicator color={green} />}
         </View>
       );
-    if (draft) return editor(draft);
-    if (screen === 'scan')
-      return (
-        <Scan
-          close={() => setRoutes((r) => r.slice(0, -1))}
-          stack={() => home('stack')}
-          save={(file, images) => save(addFrame(db.current, file, images, false))}
-        />
-      );
-    if (screen === 'shelf') return shelf();
+    if (screen === 'organize') return <Organizer index={a} shelf={shelf} back={back} />;
+    if (draft) return <Editor draft={draft} back={back} confirm={confirm} />;
+    if (screen === 'photoPicker') return null;
     if (screen === 'settings')
       return (
         <Preferences
@@ -669,8 +384,16 @@ export default function App() {
           hasKey={key}
           keyChanged={setKey}
           close={back}
-          save={(v) => update({ settings: v }, () => setRoutes((r) => r.slice(0, -1)))}
+          trash={() => push('trash')}
+          queue={queue}
+          control={(resume) => session.control(resume).catch(fail)}
+          save={(v) => update((old) => patch(old, { settings: v }), pop)}
           exportFile={() => backup(1)}
+          exportLogs={() =>
+            task(async () => {
+              if (await native.pick(3)) toast('Логи сохранены');
+            })
+          }
           restore={() => backup(2)}
         />
       );
@@ -678,40 +401,31 @@ export default function App() {
       return (
         <BookForm
           book={screen === 'edit' ? volume : undefined}
+          pages={screen === 'edit' ? a.ids.filter((k) => a.page(k).book === bookId && !a.page(k).trash) : []}
+          get={a.page}
+          trash={() =>
+            update(
+              (d) => setBookTrash(d, bookId, true),
+              () => home(),
+            )
+          }
           close={back}
           submit={(b) => {
-            const k = screen === 'edit' ? book : 'b-' + uid();
-            update({ [k]: b }, () => {
-              setRoutes((r) => r.slice(0, -1));
-              if (selected || routes[routes.length - 2] === 'page') move(true);
-            });
+            const k = screen === 'edit' ? bookId : 'b-' + uid();
+            const fromMove = !!selection || routes.at(-2) === 'page';
+            update(
+              (old) => {
+                const created = saveBook(old, k, b);
+                return fromMove ? moveSheets(created, transfer, { book: k }) : created;
+              },
+              (saved) => {
+                if (fromMove) return finishTransfer(saved, k);
+                if (screen === 'create') shelf.show(k);
+                pop();
+              },
+            );
           }}
         />
-      );
-    if (screen === 'page') return page();
-    if (screen === 'history')
-      return (
-        <>
-          <Header title="История" back={back} />
-          <Body>
-            {previous(doc, id).map((k) => {
-              const old = a.page(k);
-              return (
-                <View key={k} style={s.panel}>
-                  <View style={{ height: 320 }}>
-                    <Picture name={old.image} />
-                  </View>
-                  <Text style={s.sub}>
-                    {numberOf(old)} · {status(old)}
-                  </Text>
-                  <Text selectable style={{ color: ink }}>
-                    {old.answer?.text}
-                  </Text>
-                </View>
-              );
-            })}
-          </Body>
-        </>
       );
     if (screen === 'review')
       return (
@@ -723,11 +437,6 @@ export default function App() {
               const [k, field] = list[0].key.split('.');
               return (
                 <View style={s.panel} key={list[0].key}>
-                  {a.page(k)?.image && (
-                    <View style={{ height: 180 }}>
-                      <Picture name={a.page(k).image} />
-                    </View>
-                  )}
                   <Text style={s.heading}>
                     {(
                       {
@@ -737,21 +446,37 @@ export default function App() {
                         image: 'Скан',
                         active: 'Разделение',
                         trash: 'Корзина',
+                        cover: 'Обложка',
+                        turns: 'Поворот',
+                        bin: 'Тетрадь в корзине',
                       } as Record<string, string>
                     )[field] || field}
                   </Text>
                   {list.map((e) => (
                     <View key={e.id}>
                       {field === 'image' ? (
-                        <View style={{ height: 240 }}>
+                        <View style={{ height: 220 }}>
                           <Picture name={e.value} />
                         </View>
                       ) : (
                         <Text style={s.sub}>
-                          {field === 'book' ? a.book(e.value)?.name || 'Стопка' : short(e.value)}
+                          {field === 'bin'
+                            ? e.value
+                              ? 'В корзине'
+                              : 'На полке'
+                            : field === 'turns'
+                              ? e.value * 90 + '° ↶'
+                              : field === 'book'
+                                ? a.book(e.value)?.name || 'Стопка'
+                                : typeof e.value === 'string'
+                                  ? e.value
+                                  : JSON.stringify(e.value)}
                         </Text>
                       )}
-                      <Btn label="Выбрать" on={() => update({ [k]: { [field]: e.value } })} />
+                      <Btn
+                        label="Выбрать"
+                        on={() => update((d) => patch(d, { [k]: { [field]: e.value } }, e.at))}
+                      />
                     </View>
                   ))}
                 </View>
@@ -760,38 +485,195 @@ export default function App() {
           </Body>
         </>
       );
-    return list();
+    if (screen === 'history') {
+      if (!page) return null;
+      const versions = history(doc, id);
+      return <History versions={versions} back={back} />;
+    }
+    if (selection) return choices();
+    return landing();
   }
-  const transfer = selected || [id];
+  function viewer() {
+    const versions = history(doc, id);
+    return (
+      <Viewer
+        key={id}
+        flight={{
+          anchor,
+          opening: animateOpen.current,
+          closing,
+          finish: () => {
+            if (stackFinished) home();
+            else {
+              closePage(null);
+              pop();
+            }
+          },
+        }}
+        id={id}
+        page={page}
+        frame={frame}
+        state={status(id)}
+        issue={problemFor(id)}
+        cover={a.cover(id)}
+        mode={mode}
+        setMode={setMode}
+        ids={ids}
+        get={a.page}
+        status={status}
+        act={act}
+        back={back}
+        move={() => move(true)}
+        rotate={() => update((d) => rotateScan(d, id, page.version))}
+        restore={() => batch([id], { trash: false })}
+        settings={settings}
+        recognize={() => void recognize([id], settings, true)}
+        history={versions.length ? () => push('history') : undefined}
+        number={(manual) => update((d) => patch(d, { [id]: { manual } }))}
+        changeCover={() =>
+          update(
+            (d) => patch(d, { [page.book]: { cover: a.cover(id) ? '' : id } }),
+            () => closePage('fade'),
+          )
+        }
+        copy={() => {
+          if (Number(Platform.Version) < 33) toast('Скопировано');
+        }}
+      />
+    );
+  }
+  function landing() {
+    return (
+      <Landing
+        anchor={anchor}
+        covered={viewing}
+        origin={stackFinished ? 'shelf' : origin}
+        book={target}
+        index={a}
+        ids={ids}
+        top={top}
+        status={status}
+        act={act}
+        close={back}
+        settings={settings}
+        create={() => push('create')}
+        review={() => push('review')}
+        shelf={shelf}
+        previews={{ stack: looseView.top, recent: recentView.top }}
+        organize={() => push('organize')}
+        bookOpen={(k) => {
+          if (k === RECENT || k === STACK) {
+            push(k);
+            return;
+          }
+          book(k);
+          push('book');
+        }}
+        edit={() => push('edit')}
+        openCover={() => open(volume.cover)}
+        scan={() => {
+          captured.current.clear();
+          push('scan');
+        }}
+        filter={filter}
+        changeFilter={(v) => setFilters((prev) => ({ ...prev, [scope]: v }))}
+        purge={() => session.purge().catch(fail)}
+        restoreBook={(k) =>
+          update(
+            (d) => setBookTrash(d, k, false),
+            () => shelf.show(k),
+          )
+        }
+      />
+    );
+  }
+  const creating = screen === 'create' && routes.at(-2) === 'page';
+  const viewing = !!page && (screen === 'page' || creating) && !draft;
   return (
     <View style={s.screen}>
-      {content()}
-      {!!toast && (
-        <View style={s.toast}>
-          <Text style={{ flex: 1, color: 'white' }}>{toast}</Text>
-          {!!destination && <Btn label="Открыть" on={() => home('book', destination)} />}
+      {issue && (
+        <IssuePanel
+          issue={issue}
+          key={explaining}
+          text={a.page(explaining).answer?.text}
+          partial={status(explaining) === 'partial'}
+          close={() => explain('')}
+          settings={() => {
+            explain('');
+            settings();
+          }}
+          retry={
+            a.page(explaining).trash
+              ? undefined
+              : () => {
+                  explain('');
+                  void recognize([explaining], settings, true);
+                }
+          }
+        />
+      )}
+      {ready && routes.includes('scan') && (
+        <Scan
+          visible={screen === 'scan'}
+          importFile={photo}
+          close={() => {
+            if (stack.some((k) => captured.current.has(a.page(k).image))) shelf.show(STACK);
+            captured.current.clear();
+            pop();
+          }}
+          latest={pending.length ? a.page(pending[0]) : undefined}
+          discarded={(name) =>
+            !a.ids.some((k) => !a.page(k).trash && a.frame(a.page(k).frame).original === name)
+          }
+          quick={() => {
+            position((current) => ({ ...current, 'quick/': { top: '', ids: [] } }));
+            push('quick');
+          }}
+          save={async (file, images) => {
+            await session.capture(file, images);
+            for (const image of images) captured.current.add(image);
+          }}
+        />
+      )}
+      {screen !== 'scan' && (
+        <View
+          collapsable={false}
+          style={{ flex: 1 }}
+          pointerEvents={viewing ? 'none' : 'auto'}
+          importantForAccessibility={viewing ? 'no-hide-descendants' : 'auto'}
+        >
+          <View style={{ flex: 1, backgroundColor: paper }}>{viewing ? landing() : content()}</View>
         </View>
       )}
-      {ready && !selected && ['shelf', 'stack', 'book'].includes(screen) && (
-        <View style={s.dock}>
-          <Btn
-            label="Тетради"
-            wide
-            quiet={screen === 'stack'}
-            active={screen !== 'stack'}
-            on={() => home('shelf')}
-          />
-          <Btn label="Скан" wide primary on={() => go('scan')} />
-          <Btn
-            label={'Стопка' + (stack.length ? ' ' + stack.length : '')}
-            wide
-            quiet={screen !== 'stack'}
-            active={screen === 'stack'}
-            on={() => home('stack')}
-          />
+      {viewing && (
+        <View
+          style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
+          importantForAccessibility={creating ? 'no-hide-descendants' : 'auto'}
+        >
+          {viewer()}
         </View>
       )}
-      <Modal visible={moving} transparent animationType="slide" onRequestClose={() => move(false)}>
+      {viewing && creating && (
+        <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: paper }}>
+          {content()}
+        </View>
+      )}
+      {busy && (
+        <View
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            bottom: 0,
+            right: 0,
+            justifyContent: 'center',
+            backgroundColor: '#fffefa55',
+          }}
+        >
+          <ActivityIndicator size="large" color={green} />
+        </View>
+      )}
+      <Modal transparent visible={moving} animationType="slide" onRequestClose={() => move(false)}>
         <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#12251c88' }}>
           <View
             style={{
@@ -803,59 +685,26 @@ export default function App() {
             }}
           >
             <Header title="Перенести">
-              <Btn quiet label="Закрыть" on={() => move(false)} />
+              <IconButton name="close" label="Закрыть" on={() => move(false)} />
             </Header>
             <Body>
               {['', ...a.books]
-                .filter((k) => transfer.some((t) => a.page(t)?.book !== k))
+                .filter((k) => transfer.some((id) => a.page(id)?.book !== k))
                 .map((k) => (
-                  <Btn
-                    key={k}
-                    label={a.book(k)?.name || 'Стопка'}
-                    on={() => batch(transfer, { book: k }, k)}
-                  />
+                  <Btn key={k} label={a.book(k)?.name || 'Стопка'} on={() => batch(transfer, { book: k })} />
                 ))}
               <Btn
-                primary
                 label="Создать тетрадь"
+                primary
                 on={() => {
                   move(false);
-                  go('create');
+                  push('create');
                 }}
               />
             </Body>
           </View>
         </View>
       </Modal>
-      {!!busy && (
-        <View
-          style={{
-            position: 'absolute',
-            top: 0,
-            bottom: 0,
-            left: 0,
-            right: 0,
-            backgroundColor: '#14231d77',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <View style={s.panel}>
-            <ActivityIndicator color={green} />
-            <Text style={s.heading}>
-              {busy} {queue}
-            </Text>
-            {!!queue && (
-              <Btn
-                label="Остановить очередь"
-                on={() => {
-                  stop.current = true;
-                }}
-              />
-            )}
-          </View>
-        </View>
-      )}
     </View>
   );
 }

@@ -1,11 +1,14 @@
 package app.notesbuddy;
 
+import static app.notesbuddy.RecognitionIssue.Kind;
+
 import android.content.Context;
 import android.security.keystore.*;
 import android.util.Base64;
 import java.io.*;
 import java.security.*;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.crypto.*;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
@@ -18,6 +21,12 @@ final class Vault {
   private static final String ALIAS = "openai-v1";
   private static final OkHttpClient HTTP = new OkHttpClient.Builder()
     .retryOnConnectionFailure(false)
+    .addNetworkInterceptor(chain -> {
+      // Do not let HTTP follow-ups resend a metered POST, even on Retry-After: 0.
+      var sent = chain.request().tag(AtomicBoolean.class);
+      if (sent == null || !sent.compareAndSet(false, true)) throw new IOException();
+      return chain.proceed(chain.request());
+    })
     .followRedirects(false)
     .followSslRedirects(false)
     .callTimeout(155, TimeUnit.SECONDS)
@@ -63,14 +72,65 @@ final class Vault {
     if (!edit.commit()) throw new IOException("Ключ не сохранён");
   }
 
-  String send(File image, String options) throws Exception {
-    if (!has()) throw new IOException("Добавь ключ OpenAI в настройках");
+  private String secret() throws Exception {
+    if (!has()) throw new RecognitionIssue(Kind.KEY);
     String[] parts = context.getSharedPreferences("vault", 0).getString(ALIAS, "").split("\\.");
     Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
     cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, Base64.decode(parts[0], 2)));
-    String secret = new String(cipher.doFinal(Base64.decode(parts[1], 2)), "UTF-8");
+    return new String(cipher.doFinal(Base64.decode(parts[1], 2)), "UTF-8");
+  }
+
+  static final class Reply {
+
+    final int status;
+    final String body;
+
+    Reply(int status, String body) {
+      this.status = status;
+      this.body = body;
+    }
+  }
+
+  static Reply read(Response r) throws IOException {
+    if (!r.isSuccessful()) throw RecognitionIssue.from(r);
+    if (r.body() == null) throw new RecognitionIssue(Kind.EMPTY, r.code());
+    String raw;
+    try {
+      raw = r.body().string();
+    } catch (InterruptedIOException e) {
+      throw new RecognitionIssue(Kind.TIMEOUT, r.code());
+    } catch (IOException | OutOfMemoryError e) {
+      throw new RecognitionIssue(Kind.UNCONFIRMED, r.code());
+    }
+    if (raw.trim().isEmpty()) throw new RecognitionIssue(Kind.EMPTY, r.code());
+    if (raw.length() > 400000) throw new RecognitionIssue(Kind.FORMAT, r.code());
+    try {
+      var data = new JSONObject(raw);
+      if ("failed".equals(data.optString("status"))) throw RecognitionIssue.service(
+        r.code(),
+        data.optJSONObject("error")
+      );
+    } catch (JSONException invalid) {
+      // The local parser classifies a malformed response and acknowledges it atomically.
+    }
+    return new Reply(r.code(), raw);
+  }
+
+  Reply send(File image, String options) throws JSONException {
+    String secret;
+    try {
+      secret = secret();
+    } catch (Exception inaccessible) {
+      throw new RecognitionIssue(Kind.KEY);
+    }
     JSONObject body = new JSONObject(options);
-    byte[] bytes = java.nio.file.Files.readAllBytes(image.toPath());
+    byte[] bytes;
+    try {
+      bytes = java.nio.file.Files.readAllBytes(image.toPath());
+      if (bytes.length == 0) throw new IOException();
+    } catch (IOException | SecurityException | OutOfMemoryError e) {
+      throw new RecognitionIssue(Kind.IMAGE);
+    }
     JSONObject content = new JSONObject()
       .put("type", "input_image")
       .put("detail", "original")
@@ -79,16 +139,19 @@ final class Vault {
       "input",
       new JSONArray().put(new JSONObject().put("role", "user").put("content", new JSONArray().put(content)))
     );
+    var sent = new AtomicBoolean();
     Request request = new Request.Builder()
+      .tag(AtomicBoolean.class, sent)
       .url("https://api.openai.com/v1/responses")
       .header("Authorization", "Bearer " + secret)
       .post(RequestBody.create(MediaType.get("application/json"), body.toString()))
       .build();
     try (Response r = HTTP.newCall(request).execute()) {
-      if (!r.isSuccessful()) throw new IOException(
-        "Ошибка OpenAI (" + r.code() + "). Проверь ключ, модель и лимит."
+      return read(r);
+    } catch (IOException e) {
+      throw new RecognitionIssue(
+        !sent.get() ? Kind.CONNECT : e instanceof InterruptedIOException ? Kind.TIMEOUT : Kind.UNCONFIRMED
       );
-      return r.body().string();
     }
   }
 }

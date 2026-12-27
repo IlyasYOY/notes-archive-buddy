@@ -16,7 +16,15 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
   private final Vault vault;
   private final Vision vision;
   private Promise picker;
-  private String attachment;
+  private final ExecutorService mediaIo = Executors.newSingleThreadExecutor();
+  private final ExecutorService transfers = Executors.newSingleThreadExecutor();
+  private Uri export;
+  private final Runnable notifyChange = () -> {
+    var ctx = getReactApplicationContext();
+    if (ctx.hasActiveReactInstance()) ctx
+      .getJSModule(com.facebook.react.modules.core.DeviceEventManagerModule.RCTDeviceEventEmitter.class)
+      .emit("buddyArchive", true);
+  };
   private static final int PICK = 4100;
   // Set only by in-process Android instrumentation. Never exposed over the bridge.
   static volatile java.util.function.BiFunction<File, String, String> testApi;
@@ -30,23 +38,34 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
     store = new Store(c);
     vault = new Vault(c);
     vision = new Vision(c);
+    RecognitionService.listener = notifyChange;
     c.addActivityEventListener(
       new BaseActivityEventListener() {
         public void onActivityResult(Activity a, int code, int result, Intent data) {
-          if (code < PICK || code > PICK + 2 || picker == null) return;
+          if (code < PICK || code > PICK + 3 || picker == null) return;
           Promise reply = picker;
           picker = null;
           if (result != Activity.RESULT_OK || data == null || data.getData() == null) {
+            if (code == PICK + 3) Logbook.record(Logbook.Event.LOG_EXPORT, Logbook.Result.CANCEL);
             reply.resolve(null);
             return;
           }
           Uri uri = data.getData();
-          String snapshot = attachment;
-          run(reply, () -> {
+          Logbook.Event event = new Logbook.Event[] {
+            Logbook.Event.IMPORT,
+            Logbook.Event.BACKUP,
+            Logbook.Event.RESTORE,
+            Logbook.Event.LOG_EXPORT,
+          }[code - PICK];
+          run(transfers, reply, event, () -> {
             if (!"content".equals(uri.getScheme())) throw new IOException();
             if (code == PICK) return store.photo(uri).getName();
             if (code == PICK + 1) {
-              store.exportTo(uri, new JSONArray(snapshot));
+              export = uri;
+              return "ok";
+            }
+            if (code == PICK + 3) {
+              Logbook.export(uri);
               return "ok";
             }
             return store.restore(uri);
@@ -57,10 +76,21 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
   }
 
   private void run(Promise p, Callable<Object> job) {
-    io.execute(() -> {
+    run(io, p, job);
+  }
+
+  private void run(ExecutorService executor, Promise p, Callable<Object> job) {
+    run(executor, p, null, job);
+  }
+
+  private void run(ExecutorService executor, Promise p, Logbook.Event event, Callable<Object> job) {
+    executor.execute(() -> {
       try {
-        p.resolve(job.call());
+        Object result = job.call();
+        if (event != null) Logbook.record(event, Logbook.Result.OK);
+        p.resolve(result);
       } catch (Exception | OutOfMemoryError e) {
+        if (event != null) Logbook.record(event, Logbook.Result.FAILED);
         String msg = e.getMessage();
         p.reject(
           "archive",
@@ -73,7 +103,27 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
   }
 
   public Map<String, Object> getConstants() {
-    return Collections.singletonMap("root", "file://" + store.media.getAbsolutePath() + "/");
+    var constants = new HashMap<String, Object>();
+    constants.put("root", "file://" + store.media.getAbsolutePath() + "/");
+    constants.put("shelfOrder", shelfPreferences().getString("order", "{}"));
+    return constants;
+  }
+
+  private android.content.SharedPreferences shelfPreferences() {
+    return getReactApplicationContext().getSharedPreferences("shelf", 0);
+  }
+
+  @ReactMethod
+  public void saveShelfOrder(String order, Promise p) {
+    run(p, () -> {
+      var prefs = shelfPreferences();
+      String previous = prefs.getString("order", "{}");
+      if (!prefs.edit().putString("order", order).commit()) {
+        prefs.edit().putString("order", previous).apply();
+        throw new IOException("Не удалось сохранить порядок тетрадей.");
+      }
+      return true;
+    });
   }
 
   // Recover cancelled previews and incomplete media writes on cold start.
@@ -92,17 +142,111 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
     });
   }
 
-  @ReactMethod
-  public void load(Promise p) {
-    run(p, store::read);
+  @Override
+  public void invalidate() {
+    if (RecognitionService.listener == notifyChange) RecognitionService.listener = null;
+    super.invalidate();
   }
 
   @ReactMethod
-  public void save(String doc, String names, Promise p) {
+  public void screen(String name) {
+    Logbook.screen(name);
+  }
+
+  @ReactMethod
+  public void load(double revision, Promise p) {
     run(p, () -> {
-      store.save(doc, new JSONArray(names));
+      var q = new Requests(store);
+      RecognitionService.recover(getReactApplicationContext(), q);
+      return revision == store.revision() ? null : store.snapshot();
+    });
+  }
+
+  @ReactMethod
+  public void commit(
+    double revision,
+    String doc,
+    String names,
+    String targets,
+    String attempt,
+    boolean parsed,
+    String obsolete,
+    String outcome,
+    String reply,
+    Promise p
+  ) {
+    run(io, p, Logbook.Event.COMMIT, () -> {
+      long committed = store.commit(
+        (long) revision,
+        doc,
+        new JSONArray(names),
+        new JSONArray(targets),
+        attempt,
+        parsed,
+        new JSONArray(obsolete),
+        outcome,
+        reply
+      );
+      if (committed >= 0 && !attempt.isEmpty()) Logbook.response(outcome);
+      return (double) committed;
+    });
+  }
+
+  @ReactMethod
+  public void clean(boolean all, Promise p) {
+    run(p, () -> {
+      boolean changed = Expiry.purge(store, System.currentTimeMillis(), all);
+      if (changed) Logbook.record(Logbook.Event.PURGE, Logbook.Result.OK);
+      if (changed) Expiry.schedule(getReactApplicationContext(), store);
+      return changed;
+    });
+  }
+
+  @ReactMethod
+  public void exportFile(Promise p) {
+    run(transfers, p, Logbook.Event.BACKUP, () -> {
+      if (export == null) throw new IOException();
+      Uri target = export;
+      export = null;
+      store.exportSnapshot(target);
       return true;
     });
+  }
+
+  @ReactMethod
+  public void jobs(Promise p) {
+    run(p, () -> new Requests(store).snapshot());
+  }
+
+  @ReactMethod
+  public void enqueue(String raw, double rev, Promise p) {
+    run(io, p, Logbook.Event.QUEUE, () -> {
+      var q = new Requests(store);
+      int count = q.enqueue(new JSONArray(raw), (long) rev);
+      if (count > 0) RecognitionService.launch(getReactApplicationContext());
+      return count;
+    });
+  }
+
+  @ReactMethod
+  public void control(boolean resume, Promise p) {
+    run(io, p, resume ? Logbook.Event.RESUME : Logbook.Event.PAUSE, () -> {
+      var q = new Requests(store);
+      if (resume) {
+        q.resume();
+        if (q.pending() > 0) RecognitionService.launch(getReactApplicationContext());
+      } else q.stop();
+      RecognitionService.changed();
+      return true;
+    });
+  }
+
+  @ReactMethod
+  public void askNotifications(Promise p) {
+    var prefs = getReactApplicationContext().getSharedPreferences("system", 0);
+    boolean ask = !prefs.getBoolean("asked", false);
+    if (ask) prefs.edit().putBoolean("asked", true).apply();
+    p.resolve(ask);
   }
 
   @ReactMethod
@@ -114,21 +258,14 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
   public void setKey(String value, Promise p) {
     run(p, () -> {
       vault.save(value);
-      return vault.has();
-    });
-  }
-
-  @ReactMethod
-  public void recognize(String image, String options, Promise p) {
-    run(p, () -> {
-      File f = store.file(image);
-      if (testApi != null) return testApi.apply(f, options);
-      try {
-        return vault.send(f, options);
-      } catch (Exception e) {
-        if (e.getMessage() != null && e.getMessage().startsWith("Ошибка OpenAI")) throw e;
-        throw new IOException("Нет ответа. Запрос мог быть оплачен. Проверь сеть и ключ.");
+      var q = new Requests(store);
+      if (!vault.has()) q.pause("key");
+      else if ("key".equals(q.paused())) {
+        q.resume();
+        if (q.pending() > 0) RecognitionService.launch(getReactApplicationContext());
       }
+      RecognitionService.changed();
+      return vault.has();
     });
   }
 
@@ -136,25 +273,37 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
   public void prepareScan(String name, ReadableArray outline, Promise p) {
     double[] expected = new double[8];
     for (int i = 0; i < 8; i++) expected[i] = outline.getDouble(i);
-    run(p, () -> new JSONArray(vision.prepare(store.file(name), false, -1, -1, false, expected)).toString());
+    run(mediaIo, p, Logbook.Event.CAPTURE, () ->
+      new JSONArray(vision.prepare(store.file(name), false, expected)).toString()
+    );
   }
 
   @ReactMethod
-  public void prepare(String name, boolean full, int turns, int split, boolean correct, Promise p) {
-    run(p, () -> new JSONArray(vision.prepare(store.file(name), full, turns, split, correct)).toString());
+  public void prepare(String name, boolean full, Promise p) {
+    run(mediaIo, p, Logbook.Event.IMPORT, () ->
+      new JSONArray(vision.prepare(store.file(name), full, null)).toString()
+    );
   }
 
   @ReactMethod
-  public void pick(int mode, String names, Promise p) {
+  public void pick(int mode, Promise p) {
     UiThreadUtil.runOnUiThread(() -> {
       Activity a = getCurrentActivity();
       if (a == null || picker != null) {
         p.reject("busy", "Окно уже открыто");
         return;
       }
-      Intent request = new Intent(mode == 1 ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
+      Intent request = new Intent(
+        mode == 1 || mode == 3 ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT
+      );
       request.addCategory(Intent.CATEGORY_OPENABLE);
-      request.setType(mode == 0 ? "image/*" : mode == 1 ? "application/zip" : "*/*");
+      request.setType(
+        mode == 0 ? "image/*" : mode == 1 ? "application/zip" : mode == 3 ? "application/json" : "*/*"
+      );
+      if (mode == 3) request.putExtra(
+        Intent.EXTRA_TITLE,
+        "Notes-Logs-" + System.currentTimeMillis() + ".json"
+      );
       if (mode == 0) request.putExtra(
         Intent.EXTRA_MIME_TYPES,
         new String[] { "image/jpeg", "image/png", "image/heic", "image/heif" }
@@ -164,7 +313,6 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
         "Notes-Archive-" + System.currentTimeMillis() + ".zip"
       );
       picker = p;
-      attachment = names;
       try {
         a.startActivityForResult(request, PICK + mode);
       } catch (Exception e) {

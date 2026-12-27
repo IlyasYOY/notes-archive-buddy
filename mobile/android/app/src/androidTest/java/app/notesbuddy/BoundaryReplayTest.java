@@ -77,9 +77,6 @@ public class BoundaryReplayTest {
                   var result = vision.prepare(
                     original,
                     false,
-                    -1,
-                    -1,
-                    false,
                     Vision.normalized(quad, gray.width(), gray.height(), 0)
                   );
                   pages = result.size();

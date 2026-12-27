@@ -1,12 +1,15 @@
 package app.notesbuddy;
 
+import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.hardware.display.DisplayManager;
+import android.os.Build;
 import android.os.SystemClock;
 import android.widget.FrameLayout;
 import androidx.camera.core.*;
 import androidx.camera.lifecycle.ProcessCameraProvider;
 import androidx.camera.view.PreviewView;
+import androidx.exifinterface.media.ExifInterface;
 import androidx.lifecycle.LifecycleOwner;
 import app.notesbuddy.ScanGate.Stage;
 import com.facebook.react.bridge.*;
@@ -33,20 +36,42 @@ final class Scanner extends FrameLayout {
 
     @ReactProp(name = "front")
     public void front(Scanner view, boolean front) {
-      view.front = front;
+      view.requestedFront = front;
+    }
+
+    @ReactProp(name = "pause")
+    public void pause(Scanner view, String reason) {
+      view.pause = reason == null ? "" : reason;
+    }
+
+    @ReactProp(name = "discarded")
+    public void discarded(Scanner view, String file) {
+      if (file != null && file.equals(view.lastSaved)) {
+        view.lastSaved = null;
+        view.worker.execute(view.gate::allowRetake);
+      }
+    }
+
+    @Override
+    protected void onAfterUpdateTransaction(Scanner view) {
+      super.onAfterUpdateTransaction(view);
+      view.reconcile();
     }
 
     @ReactProp(name = "receipt")
     public void receipt(Scanner view, String receipt) {
       if (view.pending == null || view.stopped) return;
       if (("ok:" + view.pending).equals(receipt)) {
+        view.lastSaved = view.pending;
         view.gate.saved(SystemClock.elapsedRealtime());
         view.say(Stage.SAVED);
       } else if (("error:" + view.pending).equals(receipt)) {
+        view.stats.finish(Logbook.Result.FAILED);
         view.hint = null;
         view.retryAfter = SystemClock.elapsedRealtime() + 1500;
       } else return;
       view.pending = null;
+      view.exposing = false;
       view.busy = false;
     }
 
@@ -65,12 +90,19 @@ final class Scanner extends FrameLayout {
   private Preview feed;
   private ImageAnalysis analyzer;
   private volatile boolean stopped, busy;
-  private boolean front;
+  // Camera ownership, the exposure and the archive receipt change only
+  // on the UI thread. The analyser can propose, but never start, a shot.
+  private boolean front, requestedFront, exposing;
+  private volatile boolean bound;
+  private String pause = "",
+    acknowledged = "",
+    lastSaved;
   private volatile String pending;
   private final ScanGate gate = new ScanGate();
   private long tick;
   private volatile long retryAfter;
   private Stage hint;
+  private final Logbook.Scan stats = new Logbook.Scan();
 
   Scanner(ThemedReactContext c) {
     super(c);
@@ -93,6 +125,7 @@ final class Scanner extends FrameLayout {
 
   private void say(Stage stage) {
     if (hint != stage) {
+      stats.stage(stage);
       hint = stage;
       emit("buddyHint", stage.name());
     }
@@ -143,6 +176,12 @@ final class Scanner extends FrameLayout {
     shutter.setTargetRotation(next);
   }
 
+  // Legacy ranchu virtual cameras fail to deliver a still JPEG (the API 29
+  // provider crashes, API 33 times out). Encode the full-size analysis frame
+  // on that HAL only. Keep the dedicated high-resolution stream on phones.
+  private static final boolean singleStream =
+    Build.VERSION.SDK_INT <= 33 && Build.HARDWARE.startsWith("ranchu");
+
   public void onAttachedToWindow() {
     super.onAttachedToWindow();
     var future = ProcessCameraProvider.getInstance(ctx);
@@ -153,10 +192,12 @@ final class Scanner extends FrameLayout {
           provider = future.get();
           feed = new Preview.Builder().setTargetAspectRatio(AspectRatio.RATIO_4_3).build();
           feed.setSurfaceProvider(preview.getSurfaceProvider());
-          analyzer = new ImageAnalysis.Builder()
-            .setTargetAspectRatio(AspectRatio.RATIO_4_3)
-            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-            .build();
+          var analysis = new ImageAnalysis.Builder().setBackpressureStrategy(
+            ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
+          );
+          if (singleStream) analysis.setTargetResolution(new android.util.Size(1200, 1600));
+          else analysis.setTargetAspectRatio(AspectRatio.RATIO_4_3);
+          analyzer = analysis.build();
           analyzer.setAnalyzer(worker, this::analyze);
           shutter = new ImageCapture.Builder()
             .setTargetAspectRatio(AspectRatio.RATIO_4_3)
@@ -165,14 +206,7 @@ final class Scanner extends FrameLayout {
             .build();
           updateRotation();
           ctx.getSystemService(DisplayManager.class).registerDisplayListener(rotations, null);
-          provider.bindToLifecycle(
-            (LifecycleOwner) ctx.getCurrentActivity(),
-            front ? CameraSelector.DEFAULT_FRONT_CAMERA : CameraSelector.DEFAULT_BACK_CAMERA,
-            feed,
-            analyzer,
-            shutter
-          );
-          say(Stage.SEARCH);
+          reconcile();
         } catch (Exception e) {
           say(Stage.CAMERA_ERROR);
         }
@@ -181,9 +215,47 @@ final class Scanner extends FrameLayout {
     );
   }
 
+  private void releaseCamera() {
+    if (!bound) return;
+    bound = false;
+    generation++;
+    guide.clear();
+    provider.unbind(feed, analyzer, shutter);
+    worker.execute(gate::reset);
+  }
+
+  private void reconcile() {
+    if (stopped || exposing) return;
+    if (!pause.isEmpty()) {
+      releaseCamera();
+      if (!pause.equals(acknowledged)) {
+        acknowledged = pause;
+        if (!pause.equals("hidden")) emit("buddyPaused", pause);
+      }
+      return;
+    }
+    acknowledged = "";
+    if (shutter == null || !isAttachedToWindow() || (front == requestedFront && bound)) return;
+    releaseCamera();
+    front = requestedFront;
+    try {
+      provider.bindToLifecycle(
+        (LifecycleOwner) ctx.getCurrentActivity(),
+        front ? CameraSelector.DEFAULT_FRONT_CAMERA : CameraSelector.DEFAULT_BACK_CAMERA,
+        singleStream ? new UseCase[] { feed, analyzer } : new UseCase[] { feed, analyzer, shutter }
+      );
+      bound = true;
+      say(Stage.SEARCH);
+    } catch (Exception e) {
+      say(Stage.CAMERA_ERROR);
+    }
+  }
+
   private void stop() {
     if (stopped) return;
     stopped = true;
+    stats.finish(Logbook.Result.STOPPED);
+    removeCallbacks(exposureTimeout);
     ctx.getSystemService(DisplayManager.class).unregisterDisplayListener(rotations);
     guide.clear();
     if (provider != null && shutter != null) provider.unbind(feed, analyzer, shutter);
@@ -207,7 +279,7 @@ final class Scanner extends FrameLayout {
   private void analyze(ImageProxy image) {
     long now = SystemClock.elapsedRealtime();
     try (Vision.Pool p = new Vision.Pool()) {
-      if (stopped || busy || now < retryAfter || now - tick < 160) return;
+      if (stopped || !bound || busy || now < retryAfter || now - tick < 160) return;
       long interval = tick == 0 ? 0 : now - tick;
       tick = now;
       int current = generation;
@@ -236,21 +308,25 @@ final class Scanner extends FrameLayout {
       double[] expected = reading.stage() == Stage.PROCESSING
         ? Vision.normalized(reading.corners(), gray.cols(), gray.rows(), degrees)
         : null;
+      Bitmap snapshot = expected != null && singleStream ? image.toBitmap() : null;
       if (expected != null) busy = true;
       post(() -> {
-        if (stopped) return;
-        if (current != generation) {
+        if (stopped || !bound || current != generation) {
+          if (snapshot != null) snapshot.recycle();
           if (reading.stage() == Stage.PROCESSING) busy = false;
           return;
         }
         guide.show(reading, sensorToBuffer, now);
         say(displayEdge(reading.stage(), degrees, front));
-        if (expected != null) shoot(expected);
+        if (expected != null) {
+          exposing = true;
+          shoot(expected, snapshot, degrees);
+        }
       });
     } catch (Exception e) {
       gate.reset();
       post(() -> {
-        if (stopped) return;
+        if (stopped || !bound || exposing) return;
         guide.clear();
         say(Stage.CAMERA_ERROR);
       });
@@ -259,37 +335,88 @@ final class Scanner extends FrameLayout {
     }
   }
 
-  private void shoot(double[] expected) {
+  private File taking;
+  private final Runnable exposureTimeout = () -> {
+    if (stopped || taking == null) return;
+    // A dead provider may never dispatch an ImageCapture callback. A late
+    // result must not complete a different exposure, or enter the archive.
+    failed(taking);
+    releaseCamera();
+    if (pause.isEmpty()) reconcile();
+  };
+
+  private void shoot(double[] expected, Bitmap snapshot, int degrees) {
     if (stopped) return;
     File path = new File(ctx.getFilesDir(), "scans/" + UUID.randomUUID() + ".jpg");
     // CameraX fixes the file orientation at exposure. A display rotation
     // after this point must not discard a shot already announced to JS.
-    shutter.takePicture(
-      new ImageCapture.OutputFileOptions.Builder(path).build(),
-      ctx.getMainExecutor(),
-      new ImageCapture.OnImageSavedCallback() {
-        public void onImageSaved(ImageCapture.OutputFileResults result) {
-          if (stopped) {
-            path.delete();
-            busy = false;
-            return;
+    taking = path;
+    postDelayed(exposureTimeout, 12000);
+    if (snapshot != null) {
+      worker.execute(() -> {
+        try {
+          try (FileOutputStream stream = new FileOutputStream(path)) {
+            if (!snapshot.compress(Bitmap.CompressFormat.JPEG, 100, stream)) throw new IOException();
           }
-          pending = path.getName();
-          WritableMap capture = Arguments.createMap();
-          capture.putString("name", pending);
-          WritableArray outline = Arguments.createArray();
-          for (double value : expected) outline.pushDouble(value);
-          capture.putArray("outline", outline);
-          emit("buddyShot", capture);
+          ExifInterface exif = new ExifInterface(path);
+          exif.setAttribute(ExifInterface.TAG_ORIENTATION, String.valueOf(ExifInterface.ORIENTATION_NORMAL));
+          exif.rotate(degrees);
+          exif.saveAttributes();
+          ctx.getMainExecutor().execute(() -> captured(path, expected));
+        } catch (Exception e) {
+          ctx.getMainExecutor().execute(() -> failed(path));
+        } finally {
+          snapshot.recycle();
         }
+      });
+      return;
+    }
+    try {
+      shutter.takePicture(
+        new ImageCapture.OutputFileOptions.Builder(path).build(),
+        ctx.getMainExecutor(),
+        new ImageCapture.OnImageSavedCallback() {
+          public void onImageSaved(ImageCapture.OutputFileResults result) {
+            captured(path, expected);
+          }
 
-        public void onError(ImageCaptureException e) {
-          path.delete();
-          retryAfter = SystemClock.elapsedRealtime() + 1500;
-          busy = false;
-          say(Stage.SHOT_ERROR);
+          public void onError(ImageCaptureException e) {
+            failed(path);
+          }
         }
-      }
-    );
+      );
+    } catch (RuntimeException failure) {
+      failed(path);
+    }
+  }
+
+  private void captured(File path, double[] expected) {
+    if (stopped || taking != path) {
+      path.delete();
+      return;
+    }
+    removeCallbacks(exposureTimeout);
+    taking = null;
+    pending = path.getName();
+    WritableMap capture = Arguments.createMap();
+    capture.putString("name", pending);
+    WritableArray outline = Arguments.createArray();
+    for (double value : expected) outline.pushDouble(value);
+    capture.putArray("outline", outline);
+    emit("buddyShot", capture);
+  }
+
+  private void failed(File path) {
+    path.delete();
+    if (stopped || taking != path) return;
+    removeCallbacks(exposureTimeout);
+    taking = null;
+    retryAfter = SystemClock.elapsedRealtime() + 1500;
+    exposing = false;
+    busy = false;
+    say(Stage.SHOT_ERROR);
+    // JS cancels any pending transition on error. Don't confirm a
+    // preview or exit for an exposure that didn't reach the archive.
+    if (pause.equals("hidden")) reconcile();
   }
 }

@@ -8,6 +8,12 @@ import {
   empty,
   instructions,
   media,
+  applyAnswer,
+  history,
+  moveSheets,
+  retention,
+  project,
+  V1,
   merge,
   numberOf,
   parseAnswer,
@@ -40,7 +46,7 @@ test('a spread is one source, with independent pages, transfers, covers and tras
   assert.deepEqual(view(patch(moved, { 'b-1': { cover: '' } })).group('b-1'), [left]);
   assert.deepEqual(view(patch(moved, { [right]: { trash: true } })).group(''), []);
 });
-test('correction retains text and manual number, splitting keeps previous versions', () => {
+test('correction archives old text, retains the manual number and survives splitting', () => {
   const doc = scan(),
     [left, right] = view(doc).ids;
   const before = patch(doc, { [left]: { manual: '10', answer: response('NAB|99|page\n## title') } });
@@ -61,7 +67,8 @@ test('correction retains text and manual number, splitting keeps previous versio
     assert.equal(view(split).page(k).answer, null);
     assert.equal(numberOf(view(split).page(k)), '');
   }
-  assert.equal(view(split).page(left).answer?.text, '## title');
+  assert.equal(view(split).page(left).answer, null);
+  assert.equal(history(split, view(split).ids[0]).find((e) => e.answer)?.answer?.text, '## title');
   assert.equal(media(split).length, 6);
 });
 test('100 + 10, repeat restore preserves edits without duplicates', () => {
@@ -106,4 +113,119 @@ test('raw markdown and metadata, no guessing from content', () => {
   assert.equal(instructions(defaults).store, false);
   assert.equal(instructions(defaults).service_tier, 'default');
   assert.equal(instructions(defaults).model, 'gpt-6-luna');
+});
+
+function v1(doc: Archive): V1 {
+  return { version: 1, edits: doc.edits.map(({ key, id, parents, value }) => ({ key, id, parents, value })) };
+}
+test('migrate once, preserving identifiers, manual fields, cover and old trash grace period', () => {
+  const old = scan(),
+    [a, b] = view(old).ids;
+  const raw = v1(
+    patch(old, {
+      'b-cover': { name: 'Test', prompt: '', color: '#112233', cover: a },
+      [a]: { book: 'b-cover', manual: '31', answer: response('partial', true) },
+      [b]: { trash: true },
+    }),
+  );
+  const migrated = merge(empty(), raw, 1000);
+  assert.equal(migrated.version, 3);
+  assert.deepEqual(
+    migrated.edits.map((e) => e.id),
+    raw.edits.map((e) => e.id),
+  );
+  const state = view(migrated);
+  assert.equal(state.cover(a), true);
+  assert.equal(state.page(b).trashedAt, 1000);
+  assert.equal(state.page(a).answer?.partial, true);
+  assert.equal(numberOf(state.page(a)), '31');
+  assert.deepEqual(merge(migrated, raw, 99999), migrated);
+  assert.deepEqual(merge(empty(), JSON.parse(JSON.stringify(migrated))), migrated);
+  assert.equal(view(moveSheets(migrated, [b], { trash: false }, 1000 + retention - 1)).page(b).trash, false);
+  assert.throws(() => moveSheets(migrated, [b], { trash: false }, 1000 + retention));
+});
+test('ambiguous v1 response is accessible without an invented association', () => {
+  const doc = scan(),
+    [id] = view(doc).ids;
+  const first = patch(doc, { [id]: { answer: response('old') } });
+  const newer = patch(first, { [id]: { image: image() } });
+  const m = merge(empty(), v1(newer));
+  assert.equal(view(m).page(id).answer, null);
+  assert.deepEqual(
+    history(m, id)
+      .filter((e) => e.answer)
+      .map((e) => [e.image, e.answer?.text]),
+    [[undefined, 'old']],
+  );
+  const known = patch(merge(empty(), v1(first)), { [id]: { image: image() } });
+  assert.equal(view(known).page(id).answer, null);
+  assert.equal(history(known, id)[0].image, view(first).page(id).image);
+});
+test('late responses attach to the right version after correction, transfer, trash and resplit', () => {
+  const doc = scan(),
+    [id, sibling] = view(doc).ids;
+  const p = view(doc).page(id);
+  const late = (d: Archive) => applyAnswer(d, id, p.version, p.image, response('late'));
+  const corrected = late(patch(doc, { [id]: { image: image() } }));
+  assert.equal(view(corrected).page(id).answer, null);
+  assert.equal(history(corrected, id)[0].answer?.text, 'late');
+  const split = late(addFrame(doc, view(doc).frame(p.frame).original, [image()], false, p.frame));
+  const active = view(split).ids[0];
+  assert.equal(view(split).page(active).answer, null);
+  assert.equal(history(split, active).find((e) => e.answer)?.answer?.text, 'late');
+  const inBook = moveSheets(
+    patch(doc, { 'b-1': { name: 'Test', prompt: '', color: '#345c53', cover: '' } }),
+    [id, sibling],
+    { book: 'b-1' },
+  );
+  const trash = late(moveSheets(inBook, [id, sibling], { trash: true }, 90));
+  assert.equal(project(trash).find((r) => r[0] === id)?.[3], 0);
+  const restored = moveSheets(trash, [id, sibling], { trash: false }, 100);
+  assert.deepEqual(view(restored).group('b-1'), [id, sibling]);
+  assert.equal(view(restored).page(id).answer?.text, 'late');
+  assert.equal(view(restored).page(id).version, p.version);
+  assert.equal(view(moveSheets(restored, [id], { trash: true }, 120)).page(id).trashedAt, 120);
+  assert.deepEqual(applyAnswer(doc, id, p.version, image(), response('wrong')), doc);
+});
+test('erased leaf stays erased across both archive formats and late replies', () => {
+  const doc = scan(),
+    [id, sibling] = view(doc).ids;
+  const p = view(doc).page(id);
+  const purged: Archive = {
+    ...doc,
+    edits: doc.edits.filter((e) => !e.key.startsWith(id + '.')),
+    removed: [id],
+  };
+  assert.deepEqual(view(merge(purged, doc)).ids, [sibling]);
+  assert.deepEqual(view(merge(empty(), purged)).ids, [sibling]);
+  assert.deepEqual(merge(merge(empty(), v1(doc)), { ...empty(), removed: [id] }).removed, [id]);
+  assert.deepEqual(applyAnswer(purged, id, p.version, p.image, response('never')), purged);
+  assert.equal(media(merge(doc, purged)).length, 2);
+  assert.throws(() => merge(purged, { ...empty(), removed: ['settings'] }));
+  assert.throws(() => patch(purged, { [id]: { book: '' } }));
+});
+
+test('purging opposite halves in separate copies retires their common source and old splits', () => {
+  const first = scan(),
+    [frame] = view(first).frames;
+  const doc = addFrame(first, view(first).frame(frame).original, [image(), image()], false, frame);
+  const [left, right] = view(doc).ids;
+  const erase = (id: string): Archive => ({
+    ...doc,
+    edits: doc.edits.filter((e) => !e.key.startsWith(id + '.')),
+    removed: [id],
+  });
+  for (const [one, two] of [
+    [left, right],
+    [right, left],
+  ]) {
+    const partial = merge(erase(one), doc);
+    assert.deepEqual(view(partial).ids, [two]);
+    assert.equal(media(partial).length, 4);
+    const gone = merge(partial, erase(two));
+    assert.deepEqual(media(gone), []);
+    assert.deepEqual(new Set(gone.removed), new Set([frame, left, right, ...view(first).ids]));
+    assert.deepEqual(merge(gone, doc), gone);
+    assert.deepEqual(merge(empty(), gone), gone);
+  }
 });

@@ -1,15 +1,6 @@
 import React from 'react';
-import {
-  Image,
-  NativeModules,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-  ScrollView,
-} from 'react-native';
-import { Page, numberOf, status, Book } from './archive';
+import { Image, NativeModules, Pressable, StyleSheet, Text, TextInput, View, ScrollView } from 'react-native';
+import { IconButton } from './Icon';
 
 export const native = NativeModules.Archive;
 export const green = '#116349',
@@ -28,15 +19,14 @@ export const styles = StyleSheet.create({
   sub: { color: muted, fontSize: 14, lineHeight: 20 },
   header: {
     paddingHorizontal: 18,
-    paddingVertical: 15,
+    paddingVertical: 8,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
   grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: '4%', rowGap: 22 },
-  tile: { width: '48%', gap: 7 },
   button: {
-    minHeight: 44,
+    minHeight: 48,
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 14,
@@ -54,15 +44,6 @@ export const styles = StyleSheet.create({
     minHeight: 50,
   },
   panel: { padding: 16, borderRadius: 17, gap: 12, backgroundColor: sand },
-  dock: {
-    backgroundColor: '#f2f3eb',
-    borderTopWidth: 1,
-    borderColor: '#dfe3d9',
-    padding: 10,
-    gap: 6,
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-  },
   sheet: {
     borderRadius: 14,
     backgroundColor: sand,
@@ -180,12 +161,8 @@ export function Header({
 }) {
   return (
     <View style={s.header}>
-      {back && (
-        <Pressable accessibilityLabel="Назад" onPress={back} style={{ width: 38 }} hitSlop={8}>
-          <Text style={{ fontSize: 30, color: green }}>‹</Text>
-        </Pressable>
-      )}
-      <Text numberOfLines={2} style={s.title}>
+      {back && <IconButton name="back" label="Назад" on={back} />}
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68} style={s.title}>
         {title}
       </Text>
       {children}
@@ -197,164 +174,56 @@ export const Body = ({ children }: { children: React.ReactNode }) => (
     {children}
   </ScrollView>
 );
-export const Row = ({ children }: { children: React.ReactNode }) => (
-  <View style={s.row}>{children}</View>
-);
-export function Picture({ name }: { name: string }) {
-  return (
-    <Image
-      style={{ width: '100%', height: '100%' }}
-      source={{ uri: native.root + name }}
-      resizeMode="contain"
-    />
-  );
-}
-export function Sheets({
-  ids,
-  get,
-  open,
-  selected,
-  choose,
+export const Row = ({ children }: { children: React.ReactNode }) => <View style={s.row}>{children}</View>;
+export function Picture({
+  name,
+  turns = 0,
+  full = false,
+  loaded,
 }: {
-  ids: string[];
-  get: (id: string) => Page;
-  open: (id: string) => void;
-  selected?: string[];
-  choose?: (id: string) => void;
+  name: string;
+  turns?: number;
+  full?: boolean;
+  loaded?: (ratio: number) => void;
 }) {
+  // Rotate the viewport around its centre. An odd quarter-turn swaps the
+  // available dimensions before fitting, so neither edge can be clipped.
+  const odd = turns % 2 !== 0;
+  const [box, set] = React.useState({ w: 0, h: 0 });
+  const [ratio, read] = React.useState(0);
+  const tick = React.useRef(loaded);
+  tick.current = loaded;
+  React.useEffect(() => {
+    if (ratio) tick.current?.(odd ? 1 / ratio : ratio);
+  }, [ratio, turns, odd]);
   return (
-    <View style={s.grid}>
-      {ids.map((id) => {
-        const p = get(id),
-          chosen = selected?.includes(id),
-          n = numberOf(p);
-        return (
-          <Pressable
-            key={id}
-            accessibilityRole="button"
-            accessibilityLabel={(n ? 'Лист ' + n : 'Лист') + ', ' + status(p)}
-            accessibilityState={{ selected: !!chosen }}
-            onLongPress={choose ? () => choose(id) : undefined}
-            onPress={() => open(id)}
-            style={s.tile}
-          >
-            <View style={[s.sheet, { borderWidth: 2, borderColor: chosen ? green : 'transparent' }]}>
-              <Picture name={p.image} />
-              {selected && (
-                <View
-                  style={{
-                    backgroundColor: chosen ? green : paper,
-                    borderColor: green,
-                    borderWidth: 1,
-                    width: 26,
-                    height: 26,
-                    borderRadius: 13,
-                    position: 'absolute',
-                    top: 8,
-                    right: 8,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text style={{ color: 'white' }}> {chosen ? '✓ ' : ''}</Text>
-                </View>
-              )}
-            </View>
-            <View style={s.between}>
-              <Text
-                style={{
-                  color: p.answer?.partial ? '#985218' : p.answer ? green : muted,
-                  fontSize: 13,
-                  fontWeight: '600',
-                }}
-              >
-                {p.answer && !p.answer.partial ? '✓ ' : ''}
-                {status(p)}
-              </Text>
-              {!!n && <Text style={{ color: ink }}>{n}</Text>}
-            </View>
-          </Pressable>
-        );
-      })}
+    <View
+      style={{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }}
+      onLayout={({
+        nativeEvent: {
+          layout: { width: w, height: h },
+        },
+      }) => set((old) => (old.w === w && old.h === h ? old : { w, h }))}
+    >
+      <Image
+        style={[
+          odd ? { width: box.h, height: box.w } : { width: '100%', height: '100%' },
+          { transform: [{ rotate: -90 * turns + 'deg' }] },
+        ]}
+        source={{ uri: native.root + name }}
+        resizeMode="contain"
+        fadeDuration={0}
+        resizeMethod={full ? 'scale' : 'resize'}
+        onLoad={
+          loaded
+            ? (e) => {
+                const r = e.nativeEvent.source;
+                if (r.height > 0) read(r.width / r.height);
+              }
+            : undefined
+        }
+      />
     </View>
-  );
-}
-export function Volume({
-  book,
-  cover,
-  count,
-  open,
-}: {
-  book: Book;
-  cover?: string;
-  count: number;
-  open: Action;
-}) {
-  return (
-    <Pressable style={s.tile} accessibilityRole="button" onPress={open} accessibilityLabel={book.name}>
-      <View
-        style={{
-          backgroundColor: book.color,
-          borderRadius: 12,
-          borderTopLeftRadius: 4,
-          borderBottomLeftRadius: 4,
-          aspectRatio: 0.74,
-          elevation: 3,
-          overflow: 'hidden',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        {cover ? (
-          <Image style={{ width: '100%', height: '100%' }} source={{ uri: native.root + cover }} />
-        ) : (
-          <>
-            <View
-              style={{
-                position: 'absolute',
-                left: 9,
-                top: 0,
-                bottom: 0,
-                borderColor: '#ffffff40',
-                borderRightWidth: 1,
-                width: 4,
-                backgroundColor: '#0002',
-              }}
-            />
-            <View
-              style={{
-                position: 'absolute',
-                right: 12,
-                top: 0,
-                bottom: 0,
-                width: 6,
-                backgroundColor: '#0003',
-              }}
-            />
-            <View style={{ width: '68%', padding: 4, backgroundColor: '#f4edd6', marginBottom: '24%' }}>
-              <Text
-                numberOfLines={3}
-                style={{
-                  fontFamily: 'serif',
-                  fontStyle: 'italic',
-                  textAlign: 'center',
-                  paddingVertical: 10,
-                  color: ink,
-                  borderWidth: 1,
-                  borderColor: '#bfac86',
-                }}
-              >
-                {book.name}
-              </Text>
-            </View>
-          </>
-        )}
-      </View>
-      <Text style={{ color: ink, fontWeight: '600', fontSize: 16 }} numberOfLines={2}>
-        {book.name}
-      </Text>
-      <Text style={s.sub}>Листов · {count}</Text>
-    </Pressable>
   );
 }
 export function Empty({
@@ -398,7 +267,7 @@ export function Empty({
         </View>
       </View>
       <Text style={s.heading}>{title}</Text>
-      <Text style={[s.sub, { textAlign: 'center', maxWidth: 260 }]}>{text}</Text>
+      {!!text && <Text style={[s.sub, { textAlign: 'center', maxWidth: 260 }]}>{text}</Text>}
       {children}
     </View>
   );

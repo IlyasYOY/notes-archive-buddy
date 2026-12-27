@@ -497,7 +497,7 @@ public class ScannerTest {
             var reading = gate.inspect(rotated, 0);
             assertEquals(ScanGate.Stage.HOLD, reading.stage());
             var expected = Vision.normalized(reading.corners(), rotated.width(), rotated.height(), 0);
-            var pages = vision.prepare(file, false, -1, -1, false, expected);
+            var pages = vision.prepare(file, false, expected);
             assertEquals(1, pages.size());
             assertTrue(new java.io.File(context.getCacheDir(), pages.get(0)).delete());
           }

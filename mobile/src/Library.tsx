@@ -1,0 +1,210 @@
+import { Carousel } from './Carousel';
+import type { Filter, Previews } from './shelf';
+import type { Shelf } from './useShelf';
+import { Alert, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Library as Index } from './archive';
+import { IconButton } from './Icon';
+import { Btn, Empty, Header, styles as s, Picture, ink } from './ui';
+import { Deck, SheetHandler, State } from './Deck';
+export type Location = 'shelf' | 'recent' | 'book' | 'stack' | 'trash' | 'quick';
+
+export type Collection = {
+  origin: Location;
+  index: Index;
+  book: string;
+  ids: string[];
+  top: string;
+  status: (k: string) => State;
+  act: SheetHandler;
+};
+type Commands = {
+  covered: boolean;
+  close: () => void;
+  settings: () => void;
+  create: () => void;
+  review: () => void;
+  bookOpen: (id: string) => void;
+  edit: () => void;
+  openCover: () => void;
+  scan: () => void;
+  filter: Filter;
+  changeFilter: (f: Filter) => void;
+  purge: () => void;
+  restoreBook: (id: string) => void;
+  shelf: Shelf;
+  previews: Previews;
+  organize: () => void;
+  anchor: React.RefObject<View | null>;
+};
+export function Landing({
+  covered,
+  origin,
+  index,
+  book,
+  ids,
+  top,
+  status,
+  act,
+  close,
+  settings,
+  create,
+  review,
+  bookOpen,
+  edit,
+  openCover,
+  scan,
+  filter,
+  changeFilter,
+  purge,
+  restoreBook,
+  shelf,
+  previews,
+  organize,
+  anchor,
+}: Collection & Commands) {
+  const { height } = useWindowDimensions();
+  const deck =
+    ids.length > 0 ? (
+      <Deck
+        key={origin + book + filter}
+        covered={covered}
+        ids={ids}
+        get={index.page}
+        status={status}
+        top={top}
+        act={act}
+        anchor={anchor}
+      />
+    ) : null;
+  if (origin === 'shelf')
+    return (
+      <>
+        <Header title="Тетради">
+          <IconButton name="settings" label="Настройки" on={settings} />
+        </Header>
+        {index.conflicts.length > 0 && (
+          <Btn label={'Проверить изменения · ' + index.conflicts.length} on={review} />
+        )}
+        <Carousel
+          index={index}
+          shelf={shelf}
+          previews={previews}
+          open={bookOpen}
+          organize={organize}
+          create={create}
+        />
+        <View style={{ alignItems: 'center', paddingTop: 6, paddingBottom: 16 }}>
+          <IconButton name="camera" id="nav-scan" label="Скан" floating primary on={scan} />
+        </View>
+      </>
+    );
+  const volume = index.book(book);
+  const trash = origin === 'trash',
+    quick = origin === 'quick',
+    inBook = origin === 'book';
+  const title =
+    origin === 'recent'
+      ? 'Последние сканы'
+      : trash
+        ? 'Корзина'
+        : quick
+          ? 'Сканы'
+          : inBook
+            ? volume.name
+            : 'Стопка';
+  const deletedBooks = trash && index.trashedBooks.length > 0;
+  const toggle = (v: Filter) => changeFilter(filter === v ? null : v);
+  const confirm = () =>
+    Alert.alert('Очистить корзину?', 'Все тетради, листы и тексты из корзины будут удалены навсегда.', [
+      { text: 'Отмена', style: 'cancel' },
+      { text: 'Удалить всё', style: 'destructive', onPress: purge },
+    ]);
+  return (
+    <>
+      <Header title={title} back={close}>
+        {trash && (ids.length > 0 || deletedBooks) && (
+          <IconButton name="trash" id="trash-clear" danger label="Очистить корзину" on={confirm} />
+        )}
+        {inBook && !!volume?.cover && <IconButton name="cover" label="Открыть обложку" on={openCover} />}
+        {inBook && <IconButton name="edit" label="Изменить тетрадь" on={edit} />}
+      </Header>
+      {deletedBooks && (
+        <ScrollView
+          style={deck ? { maxHeight: Math.min(208, height * 0.29) } : { flex: 1 }}
+          contentContainerStyle={{ paddingHorizontal: 18, gap: 10, paddingBottom: 12 }}
+        >
+          {index.trashedBooks.map((k) => {
+            const b = index.book(k);
+            return (
+              <View key={k} testID={'trashed-' + k} style={[s.panel, s.between, { padding: 10 }]}>
+                <View
+                  style={{
+                    width: 44,
+                    height: 58,
+                    borderRadius: 5,
+                    backgroundColor: b.color,
+                    overflow: 'hidden',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {b.cover ? (
+                    <Picture name={index.page(b.cover).image} turns={index.page(b.cover).turns} />
+                  ) : (
+                    <View style={{ width: 26, height: 12, backgroundColor: '#f4edd6' }} />
+                  )}
+                </View>
+                <Text numberOfLines={2} style={{ flex: 1, color: ink, fontSize: 17, fontWeight: '600' }}>
+                  {b.name}
+                </Text>
+                <IconButton
+                  name="restore"
+                  id={'restore-' + k}
+                  label={'Восстановить тетрадь ' + b.name}
+                  on={() => restoreBook(k)}
+                />
+              </View>
+            );
+          })}
+        </ScrollView>
+      )}
+      {!trash && !quick && (origin === 'recent' ? shelf.recent : index.group(book)).length > 0 && (
+        <View style={{ flexDirection: 'row', paddingHorizontal: 18, gap: 4 }}>
+          <IconButton
+            name="pending"
+            id="filter-pending"
+            label="Нераспознанное"
+            active={filter === 'pending'}
+            on={() => toggle('pending')}
+          />
+          <IconButton
+            name="done"
+            id="filter-done"
+            label="Распознано"
+            active={filter === 'done'}
+            on={() => toggle('done')}
+          />
+        </View>
+      )}
+      {deck ??
+        (deletedBooks ? null : (
+          <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>
+            <Empty
+              title={
+                trash
+                  ? 'Корзина пуста'
+                  : quick
+                    ? 'Нет нераспознанных листов'
+                    : filter
+                      ? 'Здесь пока пусто'
+                      : inBook
+                        ? 'Пока нет листов'
+                        : 'Стопка разобрана'
+              }
+              text=""
+            />
+          </ScrollView>
+        ))}
+    </>
+  );
+}

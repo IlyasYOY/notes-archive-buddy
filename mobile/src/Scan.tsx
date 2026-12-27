@@ -1,180 +1,270 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AppState,
   BackHandler,
   DeviceEventEmitter,
+  Linking,
   PermissionsAndroid,
+  Pressable,
   requireNativeComponent,
+  StyleSheet,
   Text,
   useWindowDimensions,
   Vibration,
   View,
   ViewProps,
 } from 'react-native';
-import { Btn, Header, native, Picture, Row, styles as s, green } from './ui';
+import { Icon, IconButton, IconName } from './Icon';
+import { native, Picture, green } from './ui';
 
-const Camera = requireNativeComponent<ViewProps & { front: boolean; receipt: string }>('BuddyScanner');
+const Camera = requireNativeComponent<
+  ViewProps & { front: boolean; receipt: string; pause: string; discarded: string }
+>('BuddyScanner');
 const neutral = '#17241eed',
   warning = '#764a18f0';
-// Camera events carry stage names. Wording can change independently of capture and controls.
 const hints = {
-  START: ['Включаю камеру…', neutral],
-  PERMISSION: ['Разреши доступ к камере в настройках Android', warning],
-  SEARCH: ['Покажи лист целиком', neutral],
-  DARK: ['Добавь света или убери тень', warning],
-  CONTRAST: ['Положи лист на контрастный фон', warning],
-  EDGES: ['Покажи все края листа', warning],
-  LEFT: ['Покажи левый край листа', warning],
-  RIGHT: ['Покажи правый край листа', warning],
-  TOP: ['Покажи верхний край листа', warning],
-  BOTTOM: ['Покажи нижний край листа', warning],
-  BLUR: ['Дождись резкости', warning],
-  BLOCKED: ['Убери то, что закрывает лист', warning],
-  HOLD: ['Не двигай телефон', neutral],
-  TRACKING: ['Уточняю границы…', neutral],
-  PROCESSING: ['Обрабатываю…', neutral],
-  SAVED: ['Готово. Можно листать дальше', green],
-  DUPLICATE: ['Уже снято. Можно листать дальше', green],
-  CAMERA_ERROR: ['Камера недоступна. Смени камеру', warning],
-  SHOT_ERROR: ['Не удалось снять. Держи телефон ровно', warning],
-  PREPARE_ERROR: ['Не удалось выровнять лист. Покажи все углы', warning],
-  SAVE_ERROR: ['Не удалось сохранить снимок', warning],
-} as const;
-
-export function Scan({
-  save,
-  close,
-  stack,
-}: {
+  START: ['camera', 'Включаю камеру', neutral],
+  PERMISSION: ['settings', 'Разреши доступ к камере в настройках Android', warning],
+  SEARCH: ['bounds', 'Покажи лист целиком', neutral],
+  DARK: ['light', 'Добавь света или убери тень', warning],
+  CONTRAST: ['contrast', 'Положи лист на контрастный фон', warning],
+  EDGES: ['bounds', 'Покажи все края листа', warning],
+  LEFT: ['edgeLeft', 'Покажи левый край листа', warning],
+  RIGHT: ['edgeRight', 'Покажи правый край листа', warning],
+  TOP: ['edgeTop', 'Покажи верхний край листа', warning],
+  BOTTOM: ['edgeBottom', 'Покажи нижний край листа', warning],
+  BLUR: ['focus', 'Дождись резкости', warning],
+  BLOCKED: ['blocked', 'Убери то, что закрывает лист', warning],
+  HOLD: ['hold', 'Не двигай телефон', neutral],
+  TRACKING: ['focus', 'Уточняю границы', neutral],
+  PROCESSING: ['waiting', 'Обрабатываю', neutral],
+  SAVED: ['check', 'Готово. Можно листать дальше', green],
+  DUPLICATE: ['next', 'Уже снято. Можно листать дальше', green],
+  CAMERA_ERROR: ['error', 'Камера недоступна. Смени камеру', warning],
+  SHOT_ERROR: ['error', 'Не удалось снять. Держи телефон ровно', warning],
+  PREPARE_ERROR: ['bounds', 'Покажи все углы листа', warning],
+  SAVE_ERROR: ['error', 'Не удалось сохранить снимок', warning],
+} as const satisfies Record<string, readonly [IconName, string, string]>;
+type Stage = keyof typeof hints;
+type Destination = 'close' | 'quick' | 'importFile';
+type Props = {
+  visible: boolean;
+  latest?: { image: string; turns?: number };
+  discarded: (filename: string) => boolean;
   save: (name: string, pages: string[]) => Promise<void>;
   close: () => void;
-  stack: () => void;
-}) {
-  const [ready, setReady] = useState(false),
-    [front, setFront] = useState(false),
-    [receipt, setReceipt] = useState('');
-  const [stage, setStage] = useState<keyof typeof hints>('START'),
-    [last, setLast] = useState<string[]>([]);
-  const [hint, color] = hints[stage];
+  quick: () => void;
+  importFile: () => void;
+};
+
+export function Scan(props: Props) {
+  const { visible, latest } = props;
+  const [ready, setReady] = useState(false);
+  const [front, setFront] = useState(false);
+  const [receipt, setReceipt] = useState('');
+  const [lastSource, justSaved] = useState('');
+  const [stage, hint] = useState<Stage>('START');
+  const [inactive, suspend] = useState(false);
+  const [destination, transition] = useState<Destination | ''>('');
+  const pending = useRef<Destination | ''>('');
+  const owner = useRef(props);
+  owner.current = props;
   const { width, height } = useWindowDimensions();
-  const wide = width > height * 1.6;
-  // CameraX starts the exposure before buddyShot delivers the file. Keep the
-  // camera mounted through both that interval and the archive transaction.
-  const processing = useRef(false);
-  const deferredExit = useRef<(() => void) | null>(null);
-  function leave(destination: () => void) {
-    if (deferredExit.current) return;
-    deferredExit.current = destination;
-    if (!processing.current) destination();
+  const wide = width > height;
+  const [icon, label, color] = hints[stage];
+  const permission = stage === 'PERMISSION';
+  const message = permission || stage.endsWith('_ERROR');
+  function leave(next: Destination) {
+    if (!visible || pending.current) return;
+    if (!ready) {
+      props[next]();
+      return;
+    }
+    pending.current = next;
+    transition(next);
   }
-  function failed() {
-    processing.current = false;
-    deferredExit.current = null;
+  function reset() {
+    pending.current = '';
+    transition('');
   }
-  const saveRef = useRef(save);
-  saveRef.current = save;
   useEffect(() => {
-    let active = true;
-    let cameraStarted = false;
-    PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA).then((v) => {
-      if (!active) return;
-      if (v === 'granted') {
-        cameraStarted = true;
-        setReady(true);
-      } else setStage('PERMISSION');
-    });
-    const state = AppState.addEventListener('change', (status) => {
-      if (cameraStarted && status === 'background') leave(close);
-    });
+    if (!visible) return;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      leave(close);
+      leave('close');
       return true;
     });
-    const updates = DeviceEventEmitter.addListener('buddyHint', (next: keyof typeof hints) => {
-      if (next === 'PROCESSING') processing.current = true;
-      if (next === 'SHOT_ERROR' || next === 'CAMERA_ERROR') failed();
-      setStage(next);
+    return () => back.remove();
+  });
+  useEffect(() => {
+    let live = true;
+    const granted = PermissionsAndroid.PERMISSIONS.CAMERA;
+    PermissionsAndroid.request(granted).then((answer) => {
+      if (!live) return;
+      if (answer === 'granted') setReady(true);
+      else hint('PERMISSION');
     });
-    const shot = DeviceEventEmitter.addListener(
+    const state = AppState.addEventListener('change', (value) => {
+      if (value !== 'active') suspend(true);
+      else
+        PermissionsAndroid.check(granted).then((ok) => {
+          if (!live) return;
+          if (!ok) hint('PERMISSION');
+          setReady(ok);
+          suspend(false);
+        });
+    });
+    const updates = DeviceEventEmitter.addListener('buddyHint', (next: Stage) => {
+      if (next === 'SHOT_ERROR' || next === 'CAMERA_ERROR') reset();
+      hint(next);
+    });
+    const paused = DeviceEventEmitter.addListener('buddyPaused', (next: Destination) => {
+      if (next !== pending.current || !owner.current.visible) return;
+      owner.current[next]();
+      reset();
+    });
+    const capture = DeviceEventEmitter.addListener(
       'buddyShot',
       async ({ name, outline }: { name: string; outline: number[] }) => {
         try {
           const pages = JSON.parse(await native.prepareScan(name, outline));
-          await saveRef.current(name, pages);
-          if (!active) return;
-          processing.current = false;
-          if (deferredExit.current) {
-            deferredExit.current();
-            return;
-          }
+          await owner.current.save(name, pages);
+          if (!live) return;
+          justSaved(name);
           setReceipt('ok:' + name);
-          setLast(pages);
           Vibration.vibrate(65);
         } catch (error) {
-          if (active) {
-            failed();
-            setReceipt('error:' + name);
-            setStage(
-              error instanceof Error && error.message === 'Не видны края бумаги'
-                ? 'PREPARE_ERROR'
-                : 'SAVE_ERROR',
-            );
-          }
+          if (!live) return;
+          reset();
+          setReceipt('error:' + name);
+          hint(
+            error instanceof Error && error.message === 'Не видны края бумаги'
+              ? 'PREPARE_ERROR'
+              : 'SAVE_ERROR',
+          );
         }
       },
     );
     return () => {
-      active = false;
+      live = false;
       state.remove();
-      back.remove();
       updates.remove();
-      shot.remove();
+      paused.remove();
+      capture.remove();
     };
   }, []);
+
+  // The same native scanner survives review and photo import. It acknowledges a
+  // transition only after CameraX is unbound and a pending shot is committed.
   return (
-    <View style={s.screen}>
-      <Header title="Скан">
-        <Btn label="Готово" quiet on={() => leave(close)} />
-      </Header>
-      <View style={{ flex: 1, backgroundColor: '#14231d', justifyContent: 'center' }}>
-        {ready && <Camera key={String(front)} style={{ flex: 1 }} front={front} receipt={receipt} />}
-        <View
+    <View
+      pointerEvents={visible ? 'auto' : 'none'}
+      importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
+      style={[StyleSheet.absoluteFill, { backgroundColor: '#050706', opacity: visible ? 1 : 0 }]}
+    >
+      {ready && (
+        <Camera
+          style={StyleSheet.absoluteFill}
+          front={front}
+          receipt={receipt}
+          pause={!visible ? 'hidden' : destination || (inactive ? 'hidden' : '')}
+          discarded={lastSource && props.discarded(lastSource) ? lastSource : ''}
+        />
+      )}
+      <View style={{ position: 'absolute', top: 10, right: 12, backgroundColor: neutral, borderRadius: 25 }}>
+        <IconButton name="close" id="scan-close" label="Закрыть камеру" light on={() => leave('close')} />
+      </View>
+      <View
+        style={
+          wide
+            ? { position: 'absolute', top: 10, left: 12, maxWidth: message ? '72%' : 54 }
+            : { position: 'absolute', alignSelf: 'center', top: 10, maxWidth: '64%' }
+        }
+      >
+        <Pressable
+          disabled={!permission}
+          onPress={() => void Linking.openSettings()}
+          accessible
+          accessibilityRole={permission ? 'button' : 'image'}
+          accessibilityLiveRegion="polite"
+          accessibilityLabel={label}
+          testID={'hint-' + stage}
           style={{
-            position: 'absolute',
-            ...(wide ? { left: 8, maxWidth: '21%' } : { bottom: 18, maxWidth: '90%' }),
-            alignSelf: 'center',
             backgroundColor: color,
-            paddingVertical: 10,
-            paddingHorizontal: 16,
-            borderRadius: 9,
+            borderRadius: 24,
+            minHeight: 48,
+            minWidth: 48,
+            paddingHorizontal: 11,
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexDirection: 'row',
+            gap: 7,
           }}
         >
-          <Text
-            accessibilityLiveRegion="polite"
-            style={{ color: 'white', fontSize: 15, textAlign: 'center', fontWeight: '500' }}
-          >
-            {hint}
-          </Text>
-        </View>
+          <Icon name={icon} color="white" size={26} />
+          {message && (
+            <Text style={{ color: 'white', fontSize: 14, flexShrink: 1, paddingVertical: 7 }}>{label}</Text>
+          )}
+        </Pressable>
       </View>
-      <View style={[s.between, { padding: 12, flexWrap: 'wrap' }]}>
-        <Row>
-          {last.map((name) => (
-            <View key={name} style={{ width: 34, height: 48 }}>
-              <Picture name={name} />
+      <View style={{ position: 'absolute', left: 12, bottom: 12 }}>
+        <Pressable
+          testID="scan-preview"
+          accessibilityRole="button"
+          accessibilityLabel="Просмотреть сканы"
+          onPress={() => leave('quick')}
+          style={({ pressed }) => ({
+            opacity: pressed ? 0.66 : 1,
+            width: 54,
+            height: 62,
+            borderColor: '#ffffff57',
+            borderWidth: 1,
+            borderRadius: 10,
+            padding: 3,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: neutral,
+          })}
+        >
+          {latest ? (
+            <View style={{ width: '100%', height: '100%' }}>
+              <Picture name={latest.image} turns={latest.turns} />
             </View>
-          ))}
-        </Row>
-        <Btn
+          ) : (
+            <Icon name="stack" color="white" />
+          )}
+        </Pressable>
+      </View>
+      <View
+        style={{
+          position: 'absolute',
+          alignSelf: 'center',
+          bottom: 16,
+          backgroundColor: neutral,
+          borderRadius: 24,
+        }}
+      >
+        <IconButton
+          name="import"
+          label="Импортировать фото"
+          light
+          disabled={!!destination}
+          on={() => leave('importFile')}
+        />
+      </View>
+      <View
+        style={{ position: 'absolute', right: 12, bottom: 16, backgroundColor: neutral, borderRadius: 24 }}
+      >
+        <IconButton
+          name="switch"
+          id="scan-switch"
           label="Сменить камеру"
-          quiet
+          light
+          disabled={!ready || stage === 'PROCESSING' || !!destination}
           on={() => {
-            setStage('START');
+            hint('START');
             setFront(!front);
           }}
-          disabled={!ready || stage === 'PROCESSING'}
         />
-        <Btn label="В стопку" primary on={() => leave(stack)} />
       </View>
     </View>
   );

@@ -663,13 +663,8 @@ final class Vision {
     return true;
   }
 
-  // A file name is immutable. Corrections and previews always write new files.
-  List<String> prepare(File file, boolean full, int turns, int split, boolean correct) throws Exception {
-    return prepare(file, full, turns, split, correct, null);
-  }
-
-  List<String> prepare(File file, boolean full, int turns, int split, boolean correct, double[] expected)
-    throws Exception {
+  // Auto preparation only. Orientation changes to an archived scan are metadata.
+  List<String> prepare(File file, boolean full, double[] expected) throws Exception {
     try (Pool p = new Pool()) {
       android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
       opts.inJustDecodeBounds = true;
@@ -706,55 +701,17 @@ final class Vision {
         }
         src = warp(src, corners, p);
       }
-      if (turns < 0) turns = (orientation(src, p) - 1 - turns) % 4;
-      Mat sheet = turn(src, turns, p);
-      Fold fold = null;
-      if (split < 0 && sheet.width() > sheet.height() * 1.09) fold = seam(sheet, p);
-      if (split > 0) {
-        int cut = (sheet.width() * split) / 100;
-        fold = new Fold(cut, cut);
-      }
+      Mat sheet = turn(src, orientation(src, p), p);
+      Fold fold = sheet.width() > sheet.height() * 1.09 ? seam(sheet, p) : null;
       List<String> pages = new ArrayList<>();
       for (int side = 0; side < (fold == null ? 1 : 2); side++) {
         try (Pool local = new Pool()) {
           Mat part = portion(sheet, fold, side, local);
-          if (correct) {
-            Mat gray = local.mat(),
-              lines = local.mat();
-            cvtColor(part, gray, COLOR_BGR2GRAY);
-            Canny(gray, gray, 45, 110);
-            HoughLinesP(gray, lines, 1, Math.PI / 720, 44, part.width() * .19, 18);
-            List<Double> angles = new ArrayList<>();
-            for (int i = 0; i < lines.rows(); i++) {
-              double[] v = lines.get(i, 0);
-              double angle = Math.toDegrees(Math.atan2(v[3] - v[1], v[2] - v[0]));
-              if (Math.abs(angle) < 12) angles.add(angle);
-            }
-            if (!angles.isEmpty()) {
-              Collections.sort(angles);
-              Mat out = local.mat();
-              warpAffine(
-                part,
-                out,
-                local.keep(
-                  getRotationMatrix2D(
-                    new Point(part.width() / 2., part.height() / 2.),
-                    angles.get(angles.size() / 2),
-                    1
-                  )
-                ),
-                part.size(),
-                INTER_LINEAR,
-                Core.BORDER_REPLICATE
-              );
-              part = out;
-            }
-          }
           String name = UUID.randomUUID() + ".png";
           File saved = new File(file.getParentFile(), name);
-          if (
-            !Imgcodecs.imwrite(saved.getPath(), correct ? part : enhance(part, local))
-          ) throw new IOException("Не удалось сохранить скан");
+          if (!Imgcodecs.imwrite(saved.getPath(), enhance(part, local))) throw new IOException(
+            "Не удалось сохранить скан"
+          );
           try (FileOutputStream written = new FileOutputStream(saved, true)) {
             written.getFD().sync();
           }

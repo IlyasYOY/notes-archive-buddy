@@ -10,11 +10,19 @@ import java.util.*;
 import java.util.zip.*;
 import org.json.*;
 
-final class Store {
+final class Store implements AutoCloseable {
+
+  @Override
+  public void close() {
+    db.close();
+  }
 
   private final Context context;
   final File media;
-  private final SQLiteDatabase db;
+  final SQLiteDatabase db;
+  // A ZIP reads an immutable revision. No media reclamation may run while its
+  // files are being streamed. Appending new scans is independent of that lock.
+  static final Object transfers = new Object();
   private static final int MB = 1024 * 1024;
 
   Store(Context c) {
@@ -23,6 +31,10 @@ final class Store {
     media.mkdirs();
     db = c.openOrCreateDatabase("archive.db", 0, null);
     db.execSQL("CREATE TABLE IF NOT EXISTS library (id INTEGER PRIMARY KEY, data TEXT NOT NULL)");
+    db.execSQL("CREATE TABLE IF NOT EXISTS metadata (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL)");
+    db.execSQL("INSERT OR IGNORE INTO metadata VALUES(1,0)");
+    db.execSQL("CREATE TABLE IF NOT EXISTS discarded (name TEXT PRIMARY KEY)");
+    Requests.init(db);
   }
 
   File file(String name) throws IOException {
@@ -39,23 +51,100 @@ final class Store {
     return b.toString();
   }
 
-  void save(String json, JSONArray names) throws Exception {
+  long revision() {
+    return android.database.DatabaseUtils.longForQuery(db, "SELECT revision FROM metadata WHERE id=1", null);
+  }
+
+  String snapshot() throws Exception {
+    return new Requests(this).transaction(() ->
+      new JSONObject().put("revision", revision()).put("json", read()).toString()
+    );
+  }
+
+  private void requireFiles(JSONArray names) throws Exception {
     for (int i = 0; i < names.length(); i++) if (
       file(names.getString(i)).length() == 0
     ) throw new IOException("Не найден скан");
-    db.beginTransaction();
-    try {
-      db.delete("library", null, null);
-      for (int start = 0; start < json.length(); ) {
-        int end = Math.min(start + 128000, json.length());
-        if (Character.isHighSurrogate(json.charAt(end - 1))) end--;
-        db.execSQL("INSERT INTO library(data) VALUES(?)", new Object[] { json.substring(start, end) });
-        start = end;
-      }
-      db.setTransactionSuccessful();
-    } finally {
-      db.endTransaction();
+  }
+
+  void write(String json) {
+    db.delete("library", null, null);
+    for (int start = 0; start < json.length(); ) {
+      int end = Math.min(start + 128000, json.length());
+      if (Character.isHighSurrogate(json.charAt(end - 1))) end--;
+      db.execSQL("INSERT INTO library(data) VALUES(?)", new Object[] { json.substring(start, end) });
+      start = end;
     }
+    db.execSQL("UPDATE metadata SET revision=revision+1 WHERE id=1");
+  }
+
+  void save(String json, JSONArray names) throws Exception {
+    requireFiles(names);
+    new Requests(this).transaction(() -> {
+      write(json);
+      return null;
+    });
+  }
+
+  long commit(long expected, String json, JSONArray names, JSONArray targets, String attempt, boolean parsed)
+    throws Exception {
+    return commit(expected, json, names, targets, attempt, parsed, new JSONArray());
+  }
+
+  long commit(
+    long expected,
+    String json,
+    JSONArray names,
+    JSONArray targets,
+    String attempt,
+    boolean parsed,
+    JSONArray obsolete
+  ) throws Exception {
+    return commit(expected, json, names, targets, attempt, parsed, obsolete, "", "");
+  }
+
+  long commit(
+    long expected,
+    String json,
+    JSONArray names,
+    JSONArray targets,
+    String attempt,
+    boolean parsed,
+    JSONArray obsolete,
+    String outcome,
+    String reply
+  ) throws Exception {
+    Requests q = new Requests(this);
+    long result = q.transaction(() -> {
+      if (expected != revision()) return -1L;
+      requireFiles(names);
+      write(json);
+      // Imported tombstones must also retire any local response in flight.
+      try (var c = db.rawQuery("SELECT DISTINCT page FROM queue", null)) {
+        Set<String> retained = new HashSet<>();
+        for (int i = 0; i < targets.length(); i++) retained.add(targets.getJSONArray(i).getString(0));
+        List<String> dropped = new ArrayList<>();
+        while (c.moveToNext()) if (!retained.contains(c.getString(0))) dropped.add(c.getString(0));
+        for (String id : dropped) q.discard(id);
+      }
+      for (int i = 0; i < obsolete.length(); i++) {
+        String name = obsolete.getString(i);
+        file(name);
+        db.execSQL("INSERT OR IGNORE INTO discarded VALUES(?)", new Object[] { name });
+      }
+      q.publish(targets);
+      q.ack(attempt, parsed, outcome, reply);
+      return revision();
+    });
+    if (result != -1) {
+      // The archive transaction is already committed. A scheduler or file
+      // cleanup failure must not make the camera capture that frame twice.
+      try {
+        Expiry.schedule(context, this);
+        if (obsolete.length() > 0) Expiry.collect(this);
+      } catch (Exception ignored) {}
+    }
+    return result;
   }
 
   static String copy(InputStream from, OutputStream to, long limit) throws Exception {
@@ -82,6 +171,19 @@ final class Store {
   }
 
   void exportTo(Uri uri, JSONArray names) throws Exception {
+    synchronized (transfers) {
+      exportTo(uri, names, read());
+    }
+  }
+
+  void exportSnapshot(Uri uri) throws Exception {
+    synchronized (transfers) {
+      String snapshot = read();
+      exportTo(uri, new JSONArray(Expiry.files(new JSONObject(snapshot))), snapshot);
+    }
+  }
+
+  private void exportTo(Uri uri, JSONArray names, String snapshot) throws Exception {
     try (
       var zip = new ZipOutputStream(
         new BufferedOutputStream(context.getContentResolver().openOutputStream(uri, "wt"))
@@ -100,7 +202,7 @@ final class Store {
       zip.write(
         new JSONObject()
           .put("hashes", sums)
-          .put("library", new JSONObject(read()))
+          .put("library", new JSONObject(snapshot))
           .toString()
           .getBytes("UTF-8")
       );

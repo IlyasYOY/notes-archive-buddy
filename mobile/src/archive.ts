@@ -1,9 +1,14 @@
 export type Book = { name: string; prompt: string; color: string; cover: string };
+// Book removal is a snapshot. A page already in the trash keeps its own clock.
+type StoredBook = Book & { bin?: string[] | null; trashedAt?: number };
 export type Page = {
+  version: string;
+  trashedAt: number;
   frame: string;
   image: string;
   book: string;
   trash: boolean;
+  turns?: number;
   manual: string | null;
   answer: Answer | null;
 };
@@ -40,66 +45,177 @@ export const instructions = (s: Settings, b?: Book) => ({
     .filter(Boolean)
     .join('\n'),
 });
-export function parseAnswer(json: string, model: string): Answer {
-  const data = JSON.parse(json);
-  const partial = data.status === 'incomplete';
-  if (!partial && data.status !== 'completed') throw Error('Нет полного ответа модели');
+export class InvalidAnswer extends Error {
+  constructor(readonly kind: 'REFUSAL' | 'EMPTY' | 'FORMAT') {
+    super(kind);
+  }
+}
+export type Outcome = 'OK' | 'PARTIAL' | 'LENGTH' | 'FILTERED' | 'REFUSAL' | 'EMPTY' | 'FORMAT';
+export function readAnswer(json: string, model: string): { answer: Answer; outcome: Outcome } {
+  let data;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    throw new InvalidAnswer('FORMAT');
+  }
+  const partial = data?.status === 'incomplete';
+  if (!partial && data?.status !== 'completed') throw new InvalidAnswer('FORMAT');
+  if (data.output != null && !Array.isArray(data.output)) throw new InvalidAnswer('FORMAT');
   const parts: string[] = [];
-  for (const item of data.output || [])
-    if (item.type === 'message')
-      for (const part of item.content) {
-        if (part.type === 'refusal') throw Error('Модель отказалась распознавать лист');
-        if (part.type === 'output_text' && typeof part.text === 'string') parts.push(part.text);
+  for (const item of data.output ?? []) {
+    if (item?.type !== 'message') continue;
+    if (!Array.isArray(item.content)) throw new InvalidAnswer('FORMAT');
+    for (const part of item.content) {
+      if (part?.type === 'refusal') throw new InvalidAnswer('REFUSAL');
+      if (part?.type === 'output_text') {
+        if (typeof part.text !== 'string') throw new InvalidAnswer('FORMAT');
+        parts.push(part.text);
       }
+    }
+  }
   const raw = parts.join('\n').trim();
-  if (!raw && !partial) throw Error('Модель не вернула текст');
   const header = /^NAB\|(\?|\d{1,6})\|(page|cover)(?:\r?\n|$)/.exec(raw);
   const text = raw.slice(header?.[0].length || 0).trim();
+  if (!text && !partial) throw new InvalidAnswer('EMPTY');
+  const reason = data.incomplete_details?.reason;
+  const outcome = !partial
+    ? 'OK'
+    : reason === 'max_output_tokens'
+      ? 'LENGTH'
+      : reason === 'content_filter'
+        ? 'FILTERED'
+        : 'PARTIAL';
   return {
-    model,
-    text: text === '<empty>' ? '' : text,
-    partial,
-    number: header && !partial && header[1] !== '?' ? header[1] : '',
-    cover: !partial && header?.[2] === 'cover',
+    outcome,
+    answer: {
+      model,
+      text: text === '<empty>' ? '' : text,
+      partial,
+      number: header && !partial && header[1] !== '?' ? header[1] : '',
+      cover: !partial && header?.[2] === 'cover',
+    },
   };
 }
+export function parseAnswer(json: string, model: string) {
+  return readAnswer(json, model).answer;
+}
 export const numberOf = (p: Page) => p.manual ?? p.answer?.number ?? '';
-export const status = (p: Page) =>
-  p.answer?.partial ? 'Проверить' : p.answer ? 'Распознано' : 'Без текста';
+export const status = (p: Page) => (p.answer?.partial ? 'Проверить' : p.answer ? 'Распознано' : 'Без текста');
 
 // Each field retains its ancestry. Concurrent changes to different fields commute.
 // A resolution supersedes every competing head, so importing an old copy is a no-op.
-type Edit = { key: string; id: string; parents: string[]; value: any };
-export type Archive = { version: 1; edits: Edit[] };
-export const empty = (): Archive => ({ version: 1, edits: [] });
+export type Edit = {
+  key: string;
+  id: string;
+  parents: string[];
+  value: any;
+  scan?: string;
+  at?: number;
+  legacy?: true;
+};
+export type V1 = { version: 1; edits: Edit[] };
+type V2 = { version: 2; edits: Edit[]; removed: string[] };
+export type Archive = { version: 3; edits: Edit[]; removed: string[] };
+export const empty = (): Archive => ({ version: 3, edits: [], removed: [] });
 export const uid = () =>
   Date.now().toString(36) +
   '-' +
   Math.random().toString(36).slice(2) +
   '-' +
   Math.random().toString(36).slice(2);
+export const retention = 30 * 24 * 60 * 60 * 1000;
+const entityOf = (edit: Edit) => edit.key.split('.')[0];
+
+// The v1 log had no link from an answer to its source. Bind legacy answers
+// only when there was a single possible legacy source, even after a merge.
+function legacySources(edits: Edit[]) {
+  const source = new Map<string, string>();
+  for (const e of edits)
+    if (e.legacy && e.key.endsWith('.image')) {
+      const id = entityOf(e);
+      source.set(id, source.has(id) ? '' : e.id);
+    }
+  return source;
+}
 export function view(doc: Archive) {
   const heads = new Map<string, Edit[]>();
-  const all: Record<string, any> = { settings: { ...defaults } };
-  for (const edit of doc.edits) {
-    const list = (heads.get(edit.key) || []).filter((e) => !edit.parents.includes(e.id));
-    list.push(edit);
-    heads.set(edit.key, list);
+  const removed = new Set(doc.removed);
+  const source = legacySources(doc.edits);
+  const all: Record<string, any> = Object.create(null);
+  all.settings = { ...defaults };
+  const scanOf = (e: Edit) => e.scan ?? source.get(entityOf(e)) ?? '';
+  const answerHeads = new Map<string, Edit[]>();
+  for (const e of doc.edits) {
+    const answers = e.key.endsWith('.answer');
+    const grouped = answers ? answerHeads : heads;
+    const key = answers ? e.key + ':' + scanOf(e) : e.key;
+    const list = (grouped.get(key) ?? []).filter((old) => !e.parents.includes(old.id));
+    list.push(e);
+    grouped.set(key, list);
   }
   const conflicts: Edit[][] = [];
+  const conflict = (list: Edit[]) => {
+    if (new Set(list.map((e) => JSON.stringify(e.value))).size > 1) conflicts.push(list);
+  };
   for (const [key, list] of heads) {
     const [entity, field] = key.split('.');
-    (all[entity] ??= {})[field] = list[0].value;
-    if (new Set(list.map((e) => JSON.stringify(e.value))).size > 1) conflicts.push(list);
+    const e = list[0];
+    const record = (all[entity] ??= {});
+    record[field] = e.value;
+    if (field === 'image') record.version = e.id;
+    if (field === 'trash' || field === 'bin') record.trashedAt = e.value ? e.at : 0;
+    if (field === 'book' && removed.has(e.value)) record.book = '';
+    if (field === 'active' && Array.isArray(e.value))
+      record.active = e.value.filter((id) => !removed.has(id));
+    if (field === 'cover' && removed.has(e.value)) record.cover = '';
+    conflict(list);
   }
-  const frames = Object.keys(all)
-    .filter((k) => k.startsWith('f-'))
-    .sort((a, b) => all[b].created - all[a].created);
+  const keys = Object.keys(all);
+  const pages = keys.filter((k) => k.startsWith('p-'));
+  for (const id of pages) {
+    const key = id + '.answer';
+    const list = answerHeads.get(key + ':' + all[id].version) ?? [];
+    all[id].answer = list[0]?.value ?? null;
+    heads.set(key, list);
+    conflict(list);
+  }
+  const frames = keys.filter((k) => k.startsWith('f-')).sort((a, b) => all[b].created - all[a].created);
   const ids: string[] = frames.flatMap((k) => all[k].active);
-  const books = Object.keys(all).filter((k) => k.startsWith('b-'));
+  const allBooks = keys.filter((k) => k.startsWith('b-'));
   const page = (id: string): Page => all[id],
-    book = (id: string): Book => all[id],
+    book = (id: string): StoredBook => all[id],
     frame = (id: string): Frame => all[id];
+  const books = allBooks.filter((k) => !book(k).bin);
+  const trashedBooks = allBooks
+    .filter((k) => book(k).bin)
+    .sort((a, b) => book(b).trashedAt! - book(a).trashedAt!);
+  const bundled = new Set<string>();
+  for (const k of trashedBooks) {
+    const b = book(k);
+    for (const id of b.bin!) {
+      const p = page(id);
+      if (p?.book !== k || p.trash) continue;
+      bundled.add(id);
+      p.trash = true;
+      p.trashedAt = b.trashedAt!;
+    }
+  }
+  // Merging a second archive can bring in scans made after this book was
+  // deleted. Never silently include those in the deletion.
+  for (const id of pages) {
+    const p = page(id);
+    if (!p.trash && book(p.book)?.bin) p.book = '';
+  }
+  const active = new Set(ids);
+  for (const k of allBooks) {
+    const b = book(k);
+    if (
+      b.cover &&
+      page(b.cover) &&
+      (!active.has(b.cover) || page(b.cover).book !== k || (page(b.cover).trash && !bundled.has(b.cover)))
+    )
+      b.cover = '';
+  }
   const cover = (id: string) => !!page(id)?.book && book(page(id).book)?.cover === id;
   const group = (bookId: string) =>
     ids.filter((id) => page(id).book === bookId && !page(id).trash && !cover(id));
@@ -109,33 +225,126 @@ export function view(doc: Archive) {
     frames,
     ids,
     books,
+    trashedBooks,
+    bundled,
+    pages,
     page,
     book,
     frame,
     cover,
     group,
+    scanOf,
+    answerHeads,
     settings: all.settings as Settings,
   };
 }
-export function patch(doc: Archive, changes: Record<string, object>) {
-  const { heads } = view(doc);
+export type Library = ReturnType<typeof view>;
+
+export function patch(doc: Archive, changes: Record<string, object>, now = Date.now()) {
+  const state = view(doc);
   const edits = doc.edits.slice();
-  for (const [entity, fields] of Object.entries(changes))
-    for (const [field, value] of Object.entries(fields)) {
-      const key = entity + '.' + field,
-        list = heads.get(key) ?? [];
+  for (const [entity, fields] of Object.entries(changes)) {
+    if (doc.removed.includes(entity)) throw Error('Лист уже удалён');
+    let version = state.page(entity)?.version;
+    // A freshly created scan and its initial answer may be in the same command.
+    for (const [field, value] of Object.entries(fields).sort(
+      ([a], [b]) => Number(a === 'answer') - Number(b === 'answer'),
+    )) {
+      const key = entity + '.' + field;
+      const list =
+        field === 'answer'
+          ? (state.answerHeads.get(key + ':' + version) ?? [])
+          : (state.heads.get(key) ?? []);
       if (list.length === 1 && JSON.stringify(list[0].value) === JSON.stringify(value)) continue;
-      edits.push({ id: uid(), key, parents: list.map((e) => e.id), value });
+      const next: Edit = { id: uid(), key, parents: list.map((e) => e.id), value };
+      if (field === 'image') version = next.id;
+      if (field === 'answer') next.scan = version;
+      if ((field === 'trash' || field === 'bin') && value) next.at = now;
+      edits.push(next);
     }
-  return { version: 1 as const, edits };
+  }
+  return { ...doc, edits };
 }
-export function addFrame(
+
+// Late replies update exactly one scan. Even superseded split leaves remain
+// addressable, while a purged attempt cannot recreate any data.
+export function applyAnswer(doc: Archive, id: string, version: string, image: string, answer: Answer) {
+  if (!doc.edits.some((e) => e.key === id + '.image' && e.id === version && e.value === image)) return doc;
+  const key = id + '.answer';
+  const list = view(doc).answerHeads.get(key + ':' + version) ?? [];
+  const edit: Edit = { key, id: uid(), parents: list.map((e) => e.id), scan: version, value: answer };
+  return { ...doc, edits: [...doc.edits, edit] };
+}
+export function project(doc: Archive) {
+  const a = view(doc),
+    active = new Set(a.ids);
+  const rows = a.pages.map((id) => {
+    const p = a.page(id);
+    return [
+      id,
+      p.version,
+      p.image,
+      Number(active.has(id) && !p.trash),
+      p.answer ? (p.answer.partial ? 2 : 1) : 0,
+      p.trashedAt,
+    ];
+  });
+  // Two-column records go to the native book expiry index, including empty books.
+  for (const id of a.trashedBooks) rows.push([id, a.book(id).trashedAt!]);
+  return rows;
+}
+
+// Orientation is display metadata. The immutable scan version, its answer
+// and the original camera frame are deliberately left untouched.
+export function rotateScan(doc: Archive, id: string, version: string) {
+  const a = view(doc),
+    p = a.page(id);
+  if (!p || p.version !== version || p.trash || !a.ids.includes(id)) throw Error('Скан изменился');
+  return patch(doc, { [id]: { turns: ((p.turns ?? 0) + 1) % 4 } });
+}
+export function setBookTrash(doc: Archive, id: string, trash: boolean, now = Date.now()) {
+  const a = view(doc);
+  const b = a.book(id);
+  if (!b || !!b.bin === trash) return doc;
+  if (!trash && now >= b.trashedAt! + retention) throw Error('Срок восстановления истёк');
+  const bin = trash ? a.ids.filter((k) => a.page(k).book === id && !a.page(k).trash) : null;
+  return patch(doc, { [id]: { bin } }, now);
+}
+
+export function saveBook(doc: Archive, id: string, book: Book) {
+  const a = view(doc);
+  if (a.book(id)?.bin) throw Error('Тетрадь уже в корзине');
+  if (
+    book.cover &&
+    (!a.ids.includes(book.cover) || a.page(book.cover).book !== id || a.page(book.cover).trash)
+  )
+    throw Error('Выбери лист из этой тетради');
+  return patch(doc, { [id]: book });
+}
+export function moveSheets(
   doc: Archive,
-  original: string,
-  images: string[],
-  full: boolean,
-  replace?: string,
+  ids: string[],
+  change: { trash: boolean } | { book: string },
+  now = Date.now(),
 ) {
+  const a = view(doc);
+  const edits: Record<string, object> = {};
+  for (const id of ids) {
+    const p = a.page(id);
+    if (!p || !a.ids.includes(id) || a.bundled.has(id)) continue;
+    if ('trash' in change) {
+      if (change.trash === p.trash) continue;
+      if (!change.trash && now >= p.trashedAt + retention) throw Error('Срок восстановления истёк');
+      edits[id] = { ...change, ...(p.book && !a.books.includes(p.book) ? { book: '' } : {}) };
+    } else {
+      if (p.trash || (change.book && !a.books.includes(change.book))) continue;
+      edits[id] = change;
+    }
+    if (a.cover(id)) edits[p.book] = { cover: '' };
+  }
+  return patch(doc, edits, now);
+}
+export function addFrame(doc: Archive, original: string, images: string[], full: boolean, replace?: string) {
   if (images.length !== 1 && images.length !== 2) throw Error('Кадр не обработан');
   const frame = replace || 'f-' + uid(),
     state = view(doc);
@@ -154,7 +363,7 @@ export function addFrame(
         trash: false,
         manual: null,
         answer: null,
-      } satisfies Page),
+      } satisfies Omit<Page, 'version' | 'trashedAt'>),
   );
   return patch(doc, changes);
 }
@@ -165,10 +374,14 @@ export function previous(doc: Archive, id: string) {
   const state = view(doc),
     f = state.page(id).frame,
     active = state.frame(f).active;
-  return doc.edits
-    .filter((e) => e.key === f + '.active')
-    .flatMap((e) => e.value as string[])
-    .filter((k) => !active.includes(k));
+  return [
+    ...new Set(
+      doc.edits
+        .filter((e) => e.key === f + '.active')
+        .flatMap((e) => e.value as string[])
+        .filter((k) => state.page(k) && !active.includes(k)),
+    ),
+  ];
 }
 
 const file = /^[a-f0-9-]{36}\.(png|jpg)$/;
@@ -177,8 +390,7 @@ function valid(e: Edit) {
   const [entity, k, ...tail] = e.key.split('.');
   const v = e.value,
     str = typeof v === 'string';
-  if (tail.length || !validId.test(entity) || !validId.test(e.id) || !Array.isArray(e.parents))
-    return false;
+  if (tail.length || !validId.test(entity) || !validId.test(e.id) || !Array.isArray(e.parents)) return false;
   if (entity === 'settings')
     return k === 'model'
       ? models.includes(v)
@@ -187,10 +399,15 @@ function valid(e: Edit) {
         : k === 'fast'
           ? typeof v === 'boolean'
           : k === 'prompt' && str;
-  if (entity.startsWith('b-'))
+  if (entity.startsWith('b-') && k === 'bin')
     return (
-      str && (['name', 'prompt', 'color'].includes(k) || (k === 'cover' && (!v || validId.test(v))))
+      v === null ||
+      (Array.isArray(v) &&
+        new Set(v).size === v.length &&
+        v.every((id) => typeof id === 'string' && id.startsWith('p-') && validId.test(id)))
     );
+  if (entity.startsWith('b-'))
+    return str && (['name', 'prompt', 'color'].includes(k) || (k === 'cover' && (!v || validId.test(v))));
   if (entity.startsWith('f-'))
     return k === 'active'
       ? Array.isArray(v) &&
@@ -202,6 +419,7 @@ function valid(e: Edit) {
           ? typeof v === 'boolean'
           : k === 'original' && str && file.test(v);
   if (!entity.startsWith('p-')) return false;
+  if (k === 'turns') return Number.isInteger(v) && v >= 0 && v < 4;
   if (k === 'answer')
     return (
       v === null ||
@@ -221,55 +439,143 @@ function valid(e: Edit) {
           (k === 'frame' && v.startsWith('f-') && validId.test(v)) ||
           (k === 'image' && file.test(v)));
 }
-export function merge(local: Archive, remote: Archive) {
-  const fail = () => {
-    throw Error('Повреждённая или несовместимая копия');
-  };
-  if (remote.version !== 1 || !Array.isArray(remote.edits)) fail();
-  const index = new Map(local.edits.map((e) => [e.id, e]));
-  for (const e of remote.edits) {
-    if (!valid(e) || e.parents.some((k) => index.get(k)?.key !== e.key)) fail();
+const stable = (v: unknown) =>
+  JSON.stringify(v, (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((k) => [k, value[k]]),
+        )
+      : value,
+  );
+function invalid(): never {
+  throw Error('Повреждённая или несовместимая копия');
+}
+function migrateEdit(e: Edit, now: number): Edit {
+  const { id, key, parents, value } = e;
+  if (e.scan !== undefined || e.at !== undefined || e.legacy !== undefined) invalid();
+  return { id, key, parents, value, legacy: true, ...(key.endsWith('.trash') && value ? { at: now } : {}) };
+}
+export function merge(local: Archive, remote: Archive | V2 | V1, now = Date.now()): Archive {
+  if (!remote || ![1, 2, 3].includes(remote.version) || !Array.isArray(remote.edits)) invalid();
+  const deleted = new Set(local.removed);
+  if (remote.version !== 1) {
+    if (!Array.isArray(remote.removed)) invalid();
+    for (const id of remote.removed) {
+      if (
+        typeof id !== 'string' ||
+        !validId.test(id) ||
+        !/^[pfb]-/.test(id) ||
+        (remote.version === 2 && id.startsWith('b-'))
+      )
+        invalid();
+      deleted.add(id);
+    }
+  }
+  const alive = (e: Edit) => !deleted.has(entityOf(e));
+  const index = new Map(local.edits.filter(alive).map((e) => [e.id, e]));
+  for (const original of remote.edits) {
+    if (!original || typeof original.key !== 'string' || !valid(original)) invalid();
+    if (remote.version !== 3 && /\.(bin|turns)$/.test(original.key)) invalid();
+    const e = remote.version === 1 ? migrateEdit(original, now) : original;
+    if (!alive(e)) continue;
+    if (e.parents.some((k) => index.get(k)?.key !== e.key)) invalid();
+    if (e.legacy !== undefined && e.legacy !== true) invalid();
+    if (/\.(trash|bin)$/.test(e.key) && e.value) {
+      if (!Number.isSafeInteger(e.at) || !e.at || e.at < 0) invalid();
+    } else if (e.at !== undefined) invalid();
+    if (e.key.endsWith('.answer')) {
+      if (!e.legacy && !e.scan) invalid();
+      if (e.scan && index.get(e.scan)?.key !== entityOf(e) + '.image') invalid();
+      for (const id of e.parents) {
+        const parent = index.get(id)!;
+        if (parent.scan && parent.scan !== e.scan) invalid();
+      }
+    } else if (e.scan !== undefined) invalid();
     const old = index.get(e.id);
     if (old) {
-      const stable = (v: unknown) =>
-        JSON.stringify(v, (_, value) =>
-          value && typeof value === 'object' && !Array.isArray(value)
-            ? Object.fromEntries(
-                Object.keys(value)
-                  .sort()
-                  .map((k) => [k, value[k]]),
-              )
-            : value,
-        );
-      if (stable(old) !== stable(e)) fail();
+      // An undated v1 trash entry receives one grace period, never another on import.
+      if (stable(old) !== stable(old.legacy && e.legacy && e.at ? { ...e, at: old.at } : e)) invalid();
       continue;
     }
     index.set(e.id, e);
   }
-  const doc: Archive = { version: 1, edits: [...index.values()] };
+  // A newer backup can name additional children of a frame already erased
+  // here. The frame's tombstone has priority over those additions.
+  const retired = new Set<string>();
+  for (const e of index.values())
+    if (e.key.endsWith('.frame') && deleted.has(e.value)) retired.add(entityOf(e));
+  for (const id of retired) deleted.add(id);
+  const doc: Archive = { version: 3, edits: [...index.values()].filter(alive), removed: [...deleted] };
   const state = view(doc);
-  if (new Set(state.ids).size !== state.ids.length) fail();
-  for (const k of state.books) {
+  const reachable = new Set<string>();
+  if (new Set(state.ids).size !== state.ids.length) invalid();
+  for (const k of [...state.books, ...state.trashedBooks]) {
     const b = state.book(k);
-    if (!b.name || !b.color || typeof b.prompt !== 'string' || typeof b.cover !== 'string') fail();
-    if (b.cover && !state.page(b.cover)?.image) fail();
+    if (!b.name || !b.color || typeof b.prompt !== 'string' || typeof b.cover !== 'string') invalid();
+    if (b.cover && !state.page(b.cover)?.image) invalid();
+    if (b.bin?.some((id) => !deleted.has(id) && !state.page(id)?.image)) invalid();
   }
   for (const f of state.frames) {
     const frame = state.frame(f);
-    if (!frame.original || !frame.active || !frame.created || typeof frame.full !== 'boolean') fail();
-    for (const id of frame.active) if (state.page(id)?.frame !== f) fail();
+    if (!frame.original || !frame.active || !frame.created || typeof frame.full !== 'boolean') invalid();
   }
-  for (const e of doc.edits)
-    if (e.key.endsWith('.active'))
+  for (const e of doc.edits) {
+    if (e.key.endsWith('.active')) {
+      if (new Set(e.value).size !== e.value.length) invalid();
       for (const id of e.value) {
-        const p = state.page(id);
-        if (
-          !p?.image ||
-          p.frame !== e.key.split('.')[0] ||
-          typeof p.book !== 'string' ||
-          (p.book && !state.books.includes(p.book))
-        )
-          fail();
+        if (deleted.has(id)) continue;
+        if (state.page(id)?.frame !== entityOf(e)) invalid();
+        reachable.add(id);
       }
+    }
+    if (e.key.endsWith('.frame') && e.value !== state.page(entityOf(e)).frame) invalid();
+  }
+  for (const id of state.pages) {
+    const p = state.page(id);
+    if (
+      !reachable.has(id) ||
+      !p.image ||
+      !state.frame(p.frame) ||
+      typeof p.book !== 'string' ||
+      (p.book && !state.book(p.book)) ||
+      typeof p.trash !== 'boolean' ||
+      p.manual === undefined
+    )
+      invalid();
+  }
+  // Two copies can permanently remove opposite halves of the same spread.
+  // Release the shared original and its history only when every concurrent
+  // split has lost its last child, just as Expiry.compact does on Android.
+  const retiredFrames = state.frames.filter((f) =>
+    state.heads.get(f + '.active')!.every((e) => (e.value as string[]).every((id) => deleted.has(id))),
+  );
+  if (retiredFrames.length) {
+    for (const f of retiredFrames) deleted.add(f);
+    for (const id of state.pages) if (deleted.has(state.page(id).frame)) deleted.add(id);
+    return { version: 3, edits: doc.edits.filter(alive), removed: [...deleted] };
+  }
   return doc;
+}
+
+export type Historic = { id: string; image?: string; answer: Answer | null; manual: string | null };
+export function history(doc: Archive, id: string): Historic[] {
+  const a = view(doc);
+  const result: Historic[] = [];
+  for (const k of [id, ...previous(doc, id)]) {
+    const page = a.page(k);
+    const sources = doc.edits.filter((e) => e.key === k + '.image');
+    const replies = doc.edits.filter((e) => e.key === k + '.answer' && e.value);
+    const current = a.heads.get(k + '.answer')?.[0];
+    for (const img of sources) {
+      const matching = replies.filter((e) => a.scanOf(e) === img.id);
+      const add = (answer: Answer | null) =>
+        result.push({ id: k, image: img.value, answer, manual: page.manual });
+      if (!matching.length && (k !== id || img.id !== page.version)) add(null);
+      for (const reply of matching) if (k !== id || reply !== current) add(reply.value);
+    }
+    for (const e of replies) if (!a.scanOf(e)) result.push({ id: k, answer: e.value, manual: page.manual });
+  }
+  return result.reverse();
 }
