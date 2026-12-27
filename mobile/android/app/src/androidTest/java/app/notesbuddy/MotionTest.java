@@ -28,7 +28,7 @@ public class MotionTest extends Sandbox {
     archive(size, 0, false, true);
     open(true);
     tap("card-stack");
-    find("filter-pending");
+    expectNoFilters();
     Rect b = find("deck-top").getVisibleBounds();
     SystemClock.sleep(420);
     return b;
@@ -103,7 +103,7 @@ public class MotionTest extends Sandbox {
     archive(3, 1, false, true);
     open(true);
     tap("card-stack");
-    tap("filter-pending");
+    expectNoFilters();
     tap("deck-top");
     SystemClock.sleep(400);
     drag("viewer-image", 0, -.41f);
@@ -112,7 +112,7 @@ public class MotionTest extends Sandbox {
     photo("destination");
     click("Полевые заметки");
     expect("deck-top", 2);
-    assertTrue(find("filter-pending").isSelected());
+    expectNoFilters();
     photo("remaining");
     tap("deck-top");
     SystemClock.sleep(400);
@@ -206,15 +206,24 @@ public class MotionTest extends Sandbox {
 
   @Test
   public void pendingRemoved() throws Exception {
-    stack(2);
+    mixedStack(2);
+    open(true);
+    tap("card-stack");
     tap("filter-pending");
     tap("deck-top");
     SystemClock.sleep(400);
     drag("viewer-image", .62f, 0);
+    waitUntil("saved", () -> count("SELECT count(*) FROM targets WHERE ready=1") == 2, 6000);
+    find("viewer");
+    back();
+    expect("deck-top", 1);
+    assertTrue(find("filter-pending").isSelected());
+    assertTrue(phone.wait(Until.hasObject(By.res("deck-top").descContains("Распознано")), 4000));
+    back();
+    tap("card-stack");
     expect("deck-top", 2);
     assertTrue(find("filter-pending").isSelected());
     assertEquals(1, calls.size());
-    assertFalse(phone.hasObject(By.res("viewer")));
   }
 
   @Test
@@ -224,9 +233,7 @@ public class MotionTest extends Sandbox {
       stroke(b, i < 2 ? .4f : -.4f, 330);
       expect("deck-top", i % 2 == 0 ? 2 : 1);
     }
-    tap("filter-done");
-    assertTrue(phone.wait(Until.gone(By.res("deck-top")), 3000));
-    tap("filter-done");
+    expectNoFilters();
     expect("deck-top", 1);
   }
 
@@ -305,19 +312,29 @@ public class MotionTest extends Sandbox {
       }
       return QueueTest.answer("Test");
     };
-    Rect b = stack(3);
-    if (filtered) tap("filter-pending");
+    Rect b;
+    if (filtered) {
+      mixedStack(3);
+      open(true);
+      tap("card-stack");
+      tap("filter-pending");
+      b = find("deck-top").getVisibleBounds();
+    } else b = stack(3);
     drag("deck-top", .6f, 0);
     assertTrue(phone.wait(Until.hasObject(By.descContains("Распознаётся")), 5000));
     long start = SystemClock.uptimeMillis();
     touch(b, start, MotionEvent.ACTION_DOWN, 0);
     touch(b, start, MotionEvent.ACTION_MOVE, -.35f);
     gate.countDown();
-    waitUntil("stored response", () -> count("SELECT count(*) FROM targets WHERE ready=1") == 1, 6000);
+    waitUntil(
+      "stored response",
+      () -> count("SELECT count(*) FROM targets WHERE ready=1") == (filtered ? 2 : 1),
+      6000
+    );
     SystemClock.sleep(720);
     touch(b, start, MotionEvent.ACTION_UP, -.35f);
     SystemClock.sleep(650);
-    expect("deck-top", filtered ? 2 : 3);
+    expect("deck-top", 3);
     assertEquals(1, calls.size());
   }
 

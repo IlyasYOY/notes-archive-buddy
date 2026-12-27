@@ -181,7 +181,7 @@ public class FlowTest {
       // 0.1.17 and earlier use the bottom navigation. Newer versions
       // put unassigned scans on the first card of the carousel.
       waitFor(By.res(phone.hasObject(By.res("nav-stack")) ? "nav-stack" : "card-stack")).click();
-      waitFor(By.res("filter-pending"));
+      waitFor(By.res("deck-top"));
       phone.waitForIdle(750);
       waitFor(By.res("deck-top")).click();
       waitFor(By.res("mode-original")).click();

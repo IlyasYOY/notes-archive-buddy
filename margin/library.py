@@ -388,7 +388,19 @@ class Library:
             dump(source / "layout-checked.json", {"version": 1})
             return {}
         parts = {leaf: full} if leaf else split(full, mode)
-        scans = {side: archive_scan(image) for side, image in parts.items()}
+        if leaf and angle != "auto" and obj.get("rotateScan") is True:
+            # Exposure was corrected across the entire spread before splitting.
+            # Rotate the delivered pixels directly to avoid changing the lighting.
+            path = folder / f"{leaf}-scan.png"
+            scan = full
+            if has_image(path):
+                saved = cv.imread(str(checked(path)))
+                if saved is None:
+                    raise ValueError("Не удалось прочитать скан")
+                scan = np.ascontiguousarray(np.rot90(saved, turns))
+            scans = {leaf: scan}
+        else:
+            scans = {side: archive_scan(image) for side, image in parts.items()}
         digest = hashlib.sha256()
         for side, scan in scans.items():
             digest.update(f"{side}{scan.shape}".encode())
@@ -530,6 +542,7 @@ class Library:
                             scan=has_scan,
                             thumb=has_image(folder / f"{side}-thumb.jpg"),
                             status=reading_status(records),
+                            latestPartial=bool(records and records[0]["incomplete"]),
                             trashed=leaf in data.get("trash", {}),
                         )
                     if not sides and item["mode"] != "cover":

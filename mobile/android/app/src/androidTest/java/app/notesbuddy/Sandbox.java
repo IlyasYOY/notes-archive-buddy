@@ -79,6 +79,16 @@ class Sandbox {
   }
 
   void archive(int count, int inBook, boolean statuses, boolean numbered) throws Exception {
+    archive(count, inBook, statuses, numbered, 0);
+  }
+
+  // Add a completed sheet after the blank pages used for gesture/queue tests.
+  void mixedStack(int pending) throws Exception {
+    archive(pending + 1, 0, false, true, pending + 1);
+  }
+
+  private void archive(int count, int inBook, boolean statuses, boolean numbered, int done)
+    throws Exception {
     if (inBook > 0) {
       edit("b-notes.name", "Полевые заметки");
       edit("b-notes.color", "#345c53");
@@ -99,7 +109,7 @@ class Sandbox {
       edit(p + ".book", i > count - inBook ? "b-notes" : "");
       edit(p + ".trash", false);
       edit(p + ".manual", numbered ? Integer.toString(i) : null);
-      boolean has = statuses && (i == 1 || i == 2);
+      boolean has = i == done || (statuses && (i == 1 || i == 2));
       edit(
         p + ".answer",
         has
@@ -108,11 +118,17 @@ class Sandbox {
             .put("model", "synthetic")
             .put("number", "")
             .put("cover", false)
-            .put("partial", i == 2)
+            .put("partial", statuses && i == 2)
           : null
       );
     }
     store.save(new JSONObject().put("version", 1).put("edits", edits).toString(), names);
+  }
+
+  void expectNoFilters() {
+    find("deck-top");
+    assertFalse(phone.hasObject(By.res("filter-pending")));
+    assertFalse(phone.hasObject(By.res("filter-done")));
   }
 
   void open(boolean allowNotifications) throws Exception {

@@ -28,6 +28,7 @@ type Commands = {
   openCover: () => void;
   scan: () => void;
   filter: Filter;
+  canFilter: boolean;
   changeFilter: (f: Filter) => void;
   purge: () => void;
   restoreBook: (id: string) => void;
@@ -54,6 +55,7 @@ export function Landing({
   openCover,
   scan,
   filter,
+  canFilter,
   changeFilter,
   purge,
   restoreBook,
@@ -168,22 +170,33 @@ export function Landing({
           })}
         </ScrollView>
       )}
-      {!trash && !quick && (origin === 'recent' ? shelf.recent : index.group(book)).length > 0 && (
-        <View style={{ flexDirection: 'row', paddingHorizontal: 18, gap: 4 }}>
-          <IconButton
-            name="pending"
-            id="filter-pending"
-            label="Нераспознанное"
-            active={filter === 'pending'}
-            on={() => toggle('pending')}
-          />
-          <IconButton
-            name="done"
-            id="filter-done"
-            label="Распознано"
-            active={filter === 'done'}
-            on={() => toggle('done')}
-          />
+      {!trash && !quick && ids.length > 0 && (
+        <View
+          style={{
+            flexDirection: 'row',
+            height: 48,
+            paddingHorizontal: 18,
+            gap: 4,
+          }}
+        >
+          {canFilter && (
+            <>
+              <IconButton
+                name="pending"
+                id="filter-pending"
+                label="Нераспознанное"
+                active={filter === 'pending'}
+                on={() => toggle('pending')}
+              />
+              <IconButton
+                name="done"
+                id="filter-done"
+                label="Распознано"
+                active={filter === 'done'}
+                on={() => toggle('done')}
+              />
+            </>
+          )}
         </View>
       )}
       {deck ??
@@ -195,11 +208,9 @@ export function Landing({
                   ? 'Корзина пуста'
                   : quick
                     ? 'Нет нераспознанных листов'
-                    : filter
-                      ? 'Здесь пока пусто'
-                      : inBook
-                        ? 'Пока нет листов'
-                        : 'Стопка разобрана'
+                    : inBook
+                      ? 'Пока нет листов'
+                      : 'Стопка разобрана'
               }
               text=""
             />

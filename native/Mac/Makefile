@@ -1,0 +1,70 @@
+# Apple Silicon, local development only. The existing mac-app release path is independent.
+NATIVE := .build/native
+MAC_SOURCES := $(wildcard native/Mac/*.swift)
+SWIFT_MAC := swiftc -swift-version 6 -target arm64-apple-macosx15.0 -module-cache-path .build/clang
+MAC_LOCAL_VERSION ?= 0.2.1
+MAC_VERSIONED ?= 0
+MAC_OUTPUT := output/macos$(if $(filter 1,$(MAC_VERSIONED)),/$(MAC_LOCAL_VERSION))
+PROCESSOR := $(NATIVE)/dist/Processor/Processor
+MAC_ENV := UV_PROJECT_ENVIRONMENT=$(NATIVE)/python
+MAC_PY := $(MAC_ENV) uv run --offline --no-sync --no-cache --python 3.13 python
+
+.PHONY: setup-mac-native mac-native mac-processor check-mac-swift
+setup-mac-native:
+	uv sync --locked --inexact --group browser
+	$(MAC_ENV) uv sync --locked --managed-python --python 3.13 --group macos --no-dev
+	$(MAKE) models-orientation
+
+$(NATIVE)/keychain: native/Keychain.swift native/Mac/Makefile
+	mkdir -p $(NATIVE)
+	swiftc -target arm64-apple-macosx15.0 -D NAB_LOCAL -O -module-cache-path .build/clang $< -o $@
+
+$(NATIVE)/vision: native/Vision.swift native/Mac/Makefile
+	mkdir -p $(NATIVE)
+	swiftc -target arm64-apple-macosx15.0 -O -module-cache-path .build/clang $< -o $@
+
+$(NATIVE)/book.icns: web/mark.svg scripts/mac-icon.swift
+	mkdir -p $(NATIVE)/book.iconset
+	swift -module-cache-path .build/clang scripts/mac-icon.swift $(NATIVE)/book.iconset
+	iconutil -c icns $(NATIVE)/book.iconset
+
+mac-processor: $(PROCESSOR)
+$(PROCESSOR): scripts/mac_engine.py $(wildcard margin/*.py) models.lock.json uv.lock $(NATIVE)/vision $(NATIVE)/keychain native/Mac/Makefile
+	$(MAKE) models-orientation
+	@test -f $(NATIVE)/python/pyvenv.cfg || (echo 'Выполни make setup-mac-native' && exit 1)
+	PYINSTALLER_CONFIG_DIR="$(CURDIR)/$(NATIVE)/cache" $(MAC_PY) -m PyInstaller --clean \
+		--noconfirm --console --onedir --name Processor \
+		--specpath "$(NATIVE)" --distpath "$(NATIVE)/dist" --workpath "$(NATIVE)/work" \
+		--paths "$(CURDIR)" --add-data "$(CURDIR)/models.lock.json:." \
+		--add-data "$(CURDIR)/var/models/orientation/inference.onnx:models/orientation" \
+		--add-data "$(CURDIR)/var/models/orientation/inference.yml:models/orientation" \
+		--add-binary "$(CURDIR)/$(NATIVE)/keychain:.build" --add-binary "$(CURDIR)/$(NATIVE)/vision:.build" \
+		--collect-binaries onnxruntime --exclude-module torch --exclude-module transformers \
+		--exclude-module playwright scripts/mac_engine.py
+	$@ --probe </dev/null
+
+check-mac-swift:
+	$(SWIFT_MAC) -parse-as-library -typecheck $(MAC_SOURCES)
+
+$(NATIVE)/Notebook: $(MAC_SOURCES) native/Mac/Makefile
+	mkdir -p $(NATIVE)
+	$(SWIFT_MAC) -parse-as-library -O $(MAC_SOURCES) -o $@
+
+mac-native: $(NATIVE)/Notebook $(NATIVE)/book.icns $(PROCESSOR)
+	bash scripts/mac-native.sh "$(MAC_LOCAL_VERSION)" "$(MAC_VERSIONED)"
+
+.PHONY: test-mac-native test-mac-window test-mac-bundle test-mac-launch
+$(NATIVE)/NativeTests: $(MAC_SOURCES) $(wildcard native/Mac/Tests/*.swift) native/Mac/Makefile
+	mkdir -p $(NATIVE)
+	$(SWIFT_MAC) -parse-as-library -D NAB_TESTS $(MAC_SOURCES) native/Mac/Tests/*.swift -o $@
+
+test-mac-window: $(NATIVE)/NativeTests
+	$(MAC_PY) -m scripts.mac_test window
+
+test-mac-bundle: mac-native
+	NAB_TEST_MAC_OUTPUT="$(MAC_OUTPUT)" $(PY) -m scripts.mac_test bundle
+
+test-mac-launch: mac-native $(NATIVE)/NativeTests
+	$(NATIVE)/NativeTests --launch "$(CURDIR)/$(MAC_OUTPUT)/Notes Archive Buddy.app"
+
+test-mac-native: test-mac-window test-mac-bundle test-mac-launch

@@ -1,4 +1,4 @@
-"""One state machine for live camera frames and recorded video."""
+"""Shared capture storage and browser/video capture rules."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import cv2 as cv
 import numpy as np
 
 from .files import VAR, atomic_write, dump, load, private_dir
+from .mac_edges import portions, seam
 from .orientation import upright
 from .vision import (
     Analysis,
@@ -24,6 +25,7 @@ from .vision import (
     fit,
     normalize,
     page_layout,
+    rectify,
     split,
 )
 
@@ -177,7 +179,24 @@ class Session:
             self.source == "photo" and min(analysis.color.shape[:2]) >= 250
         )
 
-    def _save(self, shot, replace=False, source_file=None):
+    def save_camera_frame(self, frame, quad, raw, timestamp, sharpness):
+        """Commit an already verified native camera measurement."""
+        color = rectify(frame, quad)
+        metrics = {
+            "geometry": "camera",
+            "sharpness": round(sharpness, 2),
+            "width": color.shape[1],
+            "height": color.shape[0],
+            "fill": round(cv.contourArea(quad) / (frame.shape[0] * frame.shape[1]), 3),
+        }
+        analysis = Analysis(quad, color, {}, metrics, None, "single")
+        item = self._save(
+            Candidate(timestamp, frame, raw, analysis, automatic=True), verify_fold=True
+        )
+        self.checkpoint()
+        return item
+
+    def _save(self, shot, replace=False, source_file=None, *, verify_fold=False):
         frame, analysis = shot.frame, shot.analysis
         if not self._can_prepare(analysis):
             raise ValueError(HINTS[analysis.reason or "edges"])
@@ -228,12 +247,17 @@ class Session:
             atomic_write(folder / rawname, raw)
             color = analysis.color
             item["layoutVersion"] = 1
+            fold = None
             if shot.automatic:
                 color, turns = upright(color)
                 item["autoTurns"] = turns
                 if turns is None:
                     item["review"] = True
-                item["mode"] = page_layout(color.shape[1], color.shape[0])
+                if verify_fold:
+                    fold = seam(color)
+                    item["mode"] = "spread" if fold else "single"
+                else:
+                    item["mode"] = page_layout(color.shape[1], color.shape[0])
             corrected = archive_scan(color) if analysis.mode != "cover" else color
             # Keep full derivatives only for benchmark replay and non-page frames.
             if self.source == "video" or analysis.mode == "cover":
@@ -241,10 +265,12 @@ class Session:
                 item["corrected"] = "corrected.png"
             if analysis.mode != "cover":
                 offset = 0
-                for side, image in split(color, item["mode"]).items():
+                parts = portions(color, fold) if verify_fold else split(color, item["mode"])
+                scans = portions(corrected, fold) if verify_fold else None
+                for side, image in parts.items():
                     atomic_write(folder / f"{side}.png", encode(image))
                     atomic_write(folder / f"{side}-light.png", encode(normalize(image)))
-                    scan = corrected[:, offset : offset + image.shape[1]]
+                    scan = scans[side] if scans else corrected[:, offset : offset + image.shape[1]]
                     offset += image.shape[1]
                     atomic_write(folder / f"{side}-scan.png", encode(scan))
                     atomic_write(folder / f"{side}-thumb.jpg", encode(fit(scan, 360), ".jpg", 85))

@@ -1,8 +1,12 @@
 import Foundation
 import Security
 
-// Local login keychain. The browser can request presence, never the saved value.
+// Keep the local Mac client isolated from the installed menu bar app.
+#if NAB_LOCAL
+let service = "Notes Archive Buddy Local"
+#else
 let service = "Notes Archive Buddy"
+#endif
 #if KEYCHAIN_TEST
 let account = "test-" + UUID().uuidString
 #else

@@ -1,6 +1,7 @@
 import AppKit
 
 let icon = NSImage(contentsOfFile: "web/mark.svg")!
+let output = CommandLine.arguments.dropFirst().first ?? ".build/macos/book.iconset"
 for size in [16, 32, 128, 256, 512] {
     for scale in [1, 2] {
         let length = size * scale
@@ -12,7 +13,7 @@ for size in [16, 32, 128, 256, 512] {
         icon.draw(in: NSRect(x: 0, y: 0, width: length, height: length))
         NSGraphicsContext.restoreGraphicsState()
         let suffix = scale == 1 ? "" : "@2x"
-        let path = ".build/macos/book.iconset/icon_\(size)x\(size)\(suffix).png"
+        let path = "\(output)/icon_\(size)x\(size)\(suffix).png"
         try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
     }
 }

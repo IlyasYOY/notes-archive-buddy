@@ -24,7 +24,7 @@ import { Landing, Location } from './Library';
 import { IssuePanel } from './IssuePanel';
 import { Viewer, Mode, History } from './Viewer';
 import { IconButton } from './Icon';
-import { collectionView, current, Filter, Position, RECENT, STACK } from './shelf';
+import { collectionView, current, Filter, FilterVisit, Position, RECENT, STACK } from './shelf';
 import { useShelf } from './useShelf';
 import { Organizer } from './Organizer';
 import { Scan } from './Scan';
@@ -65,9 +65,14 @@ export default function App() {
   }, [screen]);
   const [bookId, book] = useState('');
   const [filters, setFilters] = useState<Record<string, Filter>>({});
+  const [visit, setVisit] = useState<FilterVisit>();
   const [positions, position] = useState<Record<string, Position>>({});
   const shelf = useShelf(a, ready);
-  const [selection, select] = useState<{ ids: string[]; chosen: string[]; top: string } | null>(null);
+  const [selection, select] = useState<{
+    ids: string[];
+    chosen: string[];
+    top: string;
+  } | null>(null);
   const [moving, move] = useState(false);
   const [id, setId] = useState('');
   const [mode, setMode] = useState<Mode>('scan');
@@ -92,41 +97,49 @@ export default function App() {
   const pending = routes.includes('scan') ? stack.filter((k) => status(k) !== 'done') : [];
   const done = (k: string) => status(k) === 'done';
   const onShelf = origin === 'shelf' || stackFinished;
-  function list(key: string, all: string[], preview = false) {
-    return collectionView(key, all, filters[key] ?? null, positions, done, preview);
+  function list(key: string, all: string[]) {
+    return collectionView(key, all, filters[key] ?? null, positions, done, onShelf ? undefined : visit);
   }
-  const looseView = list(STACK, onShelf || origin === STACK ? stack : [], onShelf);
-  const recentView = list(RECENT, onShelf || origin === RECENT ? recent : [], onShelf);
-  // Never reset filters while viewing or selecting pages. A background
-  // recognition can also remove the last match while the shelf is visible.
-  const clearStack = ready && screen === 'shelf' && !!filters.stack && !looseView.filter;
-  const clearRecent = ready && screen === 'shelf' && !!filters.recent && !recentView.filter;
+  const looseView = list(STACK, onShelf || origin === STACK ? stack : []);
+  const recentView = list(RECENT, onShelf || origin === RECENT ? recent : []);
+  const {
+    ids,
+    filter,
+    location,
+    top,
+    canFilter,
+    visit: activeVisit,
+  } = origin === STACK
+    ? looseView
+    : origin === RECENT
+      ? recentView
+      : list(
+          scope,
+          origin === 'shelf'
+            ? []
+            : origin === 'quick'
+              ? pending
+              : origin === 'trash'
+                ? a.ids
+                    .filter((k) => a.page(k).trash && !a.bundled.has(k))
+                    .sort((x, y) => a.page(y).trashedAt - a.page(x).trashedAt)
+                : a.group(target),
+        );
+  const nextVisit = onShelf ? undefined : activeVisit;
+  useEffect(() => setVisit(nextVisit), [nextVisit]);
+  const clearStack = ready && onShelf && !!filters.stack && !looseView.filter;
+  const clearRecent = ready && onShelf && !!filters.recent && !recentView.filter;
+  const clearCurrent = ready && !!filters[scope] && !filter;
   useEffect(() => {
-    if (clearStack || clearRecent) {
+    if (clearStack || clearRecent || clearCurrent) {
       setFilters((prev) => ({
         ...prev,
         ...(clearStack && { stack: null }),
         ...(clearRecent && { recent: null }),
+        ...(clearCurrent && { [scope]: null }),
       }));
     }
-  }, [clearStack, clearRecent]);
-  const { ids, filter, location, top } =
-    origin === STACK
-      ? looseView
-      : origin === RECENT
-        ? recentView
-        : list(
-            scope,
-            origin === 'shelf'
-              ? []
-              : origin === 'quick'
-                ? pending
-                : origin === 'trash'
-                  ? a.ids
-                      .filter((k) => a.page(k).trash && !a.bundled.has(k))
-                      .sort((x, y) => a.page(y).trashedAt - a.page(x).trashedAt)
-                  : a.group(target),
-          );
+  }, [clearStack, clearRecent, clearCurrent, scope]);
   const page = a.page(id);
   const frame = page && a.frame(page.frame);
   const grid = selection?.ids.filter((k) => a.page(k) && a.page(k).trash === (origin === 'trash')) ?? [];
@@ -576,6 +589,7 @@ export default function App() {
           push('scan');
         }}
         filter={filter}
+        canFilter={canFilter}
         changeFilter={(v) => setFilters((prev) => ({ ...prev, [scope]: v }))}
         purge={() => session.purge().catch(fail)}
         restoreBook={(k) =>

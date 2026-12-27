@@ -17,6 +17,8 @@ help:
 	@printf '%s\n' 'make setup-prepare Подготовить окружение для фото и камеры без весов OCR' \
 	'make setup         Добавить локальный OCR PP'  \
 	'make capture       Открыть захват локально' \
+	'make mac-native    Собрать локальное приложение macOS после make setup-mac-native' \
+	'make test-mac-native Проверить приложение на вымышленных данных' \
 	'make test          Проверить обработку без камеры и моделей' \
 	'make benchmark     Проверить синтетические страницы и обложки' \
 	'make bench-public  Сравнить OCR на открытом почерке после make samples' \
@@ -231,3 +233,5 @@ mac-app: vision .build/keychain models-orientation
 
 mac-sign:
 	bash scripts/mac-sign.sh
+
+include native/Mac/Makefile

@@ -122,12 +122,10 @@ public class StackTest extends Sandbox {
     tap("deck-top");
     tap("action-move");
     click("BuJo");
-    assertTrue(phone.wait(Until.hasObject(By.text("Здесь пока пусто")), 5000));
+    expectSheet(2);
     inside();
-    assertTrue(find("filter-done").isSelected());
-    photo("emptyfilter");
-    tap("filter-done");
-    assertTrue(find("deck-top").getContentDescription().startsWith("Лист 2,"));
+    expectNoFilters();
+    photo("remaining");
     tap("deck-top");
     tap("action-move");
     click("Испанский");
@@ -194,16 +192,14 @@ public class StackTest extends Sandbox {
     tap("card-stack");
     drag("deck-top", 0, .60f);
     expectSheet(2);
-    tap("filter-done");
-    assertTrue(phone.wait(Until.hasObject(By.text("Здесь пока пусто")), 4000));
-    assertTrue(find("filter-done").isSelected());
-    photo("empty");
+    expectNoFilters();
+    photo("unfiltered");
     back();
     find("card-stack");
     photo("cover");
     tap("card-stack");
     expectSheet(2);
-    assertFalse(find("filter-done").isSelected());
+    expectNoFilters();
     photo("opened");
     assertTrue(calls.isEmpty());
   }
@@ -290,7 +286,7 @@ public class StackTest extends Sandbox {
 
   @Test
   public void responseOnShelf() throws Exception {
-    archive(2, 0, false, true);
+    mixedStack(2);
     var send = new CountDownLatch(1);
     ArchiveModule.testApi = (file, opts) -> {
       calls.add(images.indexOf(file.getName()) + 1);
@@ -318,16 +314,16 @@ public class StackTest extends Sandbox {
       back();
       find("card-stack");
       send.countDown();
-      waitUntil("two answers", () -> count("SELECT count(*) FROM targets WHERE ready=1") == 2, 12000);
+      waitUntil("two answers", () -> count("SELECT count(*) FROM targets WHERE ready=1") == 3, 12000);
       SystemClock.sleep(1150);
       tap("card-stack");
       expectSheet(1);
-      assertFalse(find("filter-pending").isSelected());
+      expectNoFilters();
       back();
       flip(-1);
       tap("card-recent");
       expectSheet(1);
-      assertFalse(find("filter-pending").isSelected());
+      expectNoFilters();
       assertEquals(2, calls.size());
     } finally {
       send.countDown();

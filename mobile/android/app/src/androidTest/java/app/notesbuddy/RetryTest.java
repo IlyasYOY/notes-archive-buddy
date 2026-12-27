@@ -68,7 +68,7 @@ public class RetryTest extends Sandbox {
       assertEquals(2, DiagnosticTest.queue(store, 9, 10));
       RecognitionService.launch(context);
       waitUntil("in flight", () -> calls.size() == 1, 6000);
-      tap("filter-pending");
+      expectNoFilters();
       hold("deck-top");
       tap("selection-all");
       assertTrue(find("action-send").isEnabled());
@@ -112,10 +112,7 @@ public class RetryTest extends Sandbox {
       instr.sendStatus(0, output);
       photo("mixed-done");
       tap("selection-close");
-      assertTrue(find("filter-pending").isSelected());
-      assertTrue(phone.wait(Until.gone(By.res("deck-top")), 4000));
-      tap("filter-pending");
-      find("deck-top");
+      expectNoFilters();
       photo("after-filter");
       context.getSharedPreferences("test", 0).edit().putInt("pid", android.os.Process.myPid()).commit();
     } finally {

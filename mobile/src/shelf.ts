@@ -27,23 +27,49 @@ export function current(position: Position | undefined, ids: string[]) {
   );
 }
 
-// Carousel and deck must resolve the same position, including a fallback
-// to the unfiltered position when leaving an empty filtered deck.
+// Keep the visible deck stable as answers arrive. A different collection,
+// filter, or set of pages starts a new visit. The carousel always uses live data.
+export type FilterVisit = {
+  scope: string;
+  filter: NonNullable<Filter>;
+  all: string[];
+  ids: string[];
+};
+
 export function collectionView(
   scope: string,
   all: string[],
   filter: Filter,
   positions: Record<string, Position>,
   done: (id: string) => boolean,
-  onShelf = false,
+  previous?: FilterVisit,
 ) {
-  let ids = filter ? all.filter((id) => done(id) === (filter === 'done')) : all;
-  if (onShelf && filter && ids.length === 0) {
-    filter = null;
-    ids = all;
+  let visit: FilterVisit | undefined;
+  if (filter) {
+    if (
+      previous?.scope === scope &&
+      previous.filter === filter &&
+      all.length === previous.all.length &&
+      all.every((id, i) => previous.all[i] === id)
+    ) {
+      visit = previous;
+    } else {
+      const ids = all.filter((id) => done(id) === (filter === 'done'));
+      if (ids.length && ids.length < all.length) visit = { scope, filter, all, ids };
+      else filter = null;
+    }
   }
+  const ids = visit?.ids ?? all;
+  const canFilter = !!visit || (all.some(done) && all.some((id) => !done(id)));
   const location = scope + '/' + (filter ?? '');
-  return { ids, filter, location, top: current(positions[location], ids) };
+  return {
+    ids,
+    filter,
+    location,
+    top: current(positions[location], ids),
+    canFilter,
+    visit,
+  };
 }
 
 export function reconcile(saved: Partial<Order> | null, books: string[], trashed: string[]): Order {

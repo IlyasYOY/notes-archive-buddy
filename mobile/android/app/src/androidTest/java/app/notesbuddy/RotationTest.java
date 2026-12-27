@@ -265,7 +265,7 @@ public class RotationTest extends Sandbox {
     back();
     flip(-1);
     tap("card-b-notes");
-    assertFalse(find("filter-done").isSelected());
+    expectNoFilters();
     assertFalse(phone.hasObject(By.res("nav-scan")));
     back();
     tap("nav-scan");
@@ -305,7 +305,7 @@ public class RotationTest extends Sandbox {
     waitUntil("rotated half", () -> store.read().contains(".turns"), 5000);
     assertEquals(before, hashes());
     back();
-    find("filter-pending");
+    expectNoFilters();
     tap("action-back");
     find("card-stack");
     tap("nav-scan");

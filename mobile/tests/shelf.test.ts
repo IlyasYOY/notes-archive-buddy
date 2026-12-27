@@ -130,7 +130,7 @@ test('recent shares page ids across transfer, repeated import, cover, trash and 
 test('paper silhouettes count the whole collection, including hidden matches', () => {
   assert.deepEqual([0, 1, 2, 3, 10, 900].map(layers), [0, 1, 2, 3, 3, 3]);
   const all = ['a', 'b', 'c'];
-  const preview = collectionView(STACK, all, 'done', {}, (k) => k === 'b', true);
+  const preview = collectionView(STACK, all, 'done', {}, (k) => k === 'b');
   assert.deepEqual(preview.ids, ['b']);
   assert.equal(preview.top, 'b');
   assert.equal(layers(all.length), 3);
@@ -153,38 +153,70 @@ test('each card opens its remembered page even after new scans, independently fo
     [STACK, 'done', 'd'],
     [STACK, 'pending', 'new'],
   ] as const) {
-    const preview = collectionView(scope, all, filter, positions, done, true);
+    const preview = collectionView(scope, all, filter, positions, done);
     assert.equal(preview.top, top);
     assert.deepEqual(preview, collectionView(scope, all, preview.filter, positions, done));
   }
 });
 
-test('empty filter is kept inside, cleared on exit or on a background result with the unfiltered position', () => {
-  const ids = ['a', 'b'];
-  const positions = { 'stack/': { top: 'b', ids }, 'stack/pending': { top: 'a', ids: ['a'] } };
-  const before = collectionView(STACK, ids, 'pending', positions, (k) => k !== 'a', true);
-  assert.equal(before.top, 'a');
-  assert.equal(before.filter, 'pending');
-  const inside = collectionView(STACK, ids, 'pending', positions, () => true);
-  assert.equal(inside.filter, 'pending');
-  assert.equal(inside.top, '');
-  const after = collectionView(STACK, ids, 'pending', positions, () => true, true);
-  assert.deepEqual(after, { ids, filter: null, location: 'stack/', top: 'b' });
+test('only a mixed collection has filters, independent of which subset is visible', () => {
+  for (const scope of [STACK, RECENT, 'bookb-notes']) {
+    for (const filter of [null, 'done', 'pending'] as const) {
+      for (const ids of [[], ['a'], ['a', 'b']]) {
+        for (const done of [true, false]) {
+          const view = collectionView(scope, ids, filter, {}, () => done);
+          assert.equal(view.canFilter, false);
+          assert.equal(view.filter, null);
+          assert.deepEqual(view.ids, ids);
+        }
+      }
+      const view = collectionView(scope, ['a', 'b'], filter, {}, (k) => k === 'b');
+      assert.equal(view.canFilter, true);
+      assert.equal(view.filter, filter);
+      assert.deepEqual(view.ids, filter ? [filter === 'pending' ? 'a' : 'b'] : ['a', 'b']);
+    }
+  }
+});
+
+test('answers change badges, not the filtered deck until a new filter or visit', () => {
+  const ids = ['a', 'b', 'c'];
+  const positions = {
+    'stack/': { top: 'b', ids },
+    'stack/pending': { top: 'a', ids: ['a', 'c'] },
+  };
+  const before = collectionView(STACK, ids, 'pending', positions, (k) => k === 'b');
+  const later = (id: string) => id !== 'c';
+  assert.deepEqual(collectionView(STACK, [...ids], 'pending', positions, later, before.visit), before);
   assert.deepEqual(
-    after,
-    collectionView(STACK, ids, after.filter, positions, () => true),
+    collectionView(STACK, ids, 'pending', positions, () => true, before.visit),
+    before,
   );
-  assert.equal(collectionView(RECENT, ids, 'done', {}, () => false, true).top, 'a');
-  assert.equal(collectionView(STACK, [], 'done', {}, () => true, true).top, '');
+  assert.deepEqual(collectionView(STACK, ids, 'done', positions, later, before.visit).ids, ['a', 'b']);
+  assert.deepEqual(collectionView(RECENT, ids, 'pending', positions, later, before.visit).ids, ['c']);
+  const after = collectionView(STACK, ids, 'pending', positions, () => true);
+  assert.equal(after.top, 'b');
+  assert.equal(after.filter, null);
+  assert.equal(after.canFilter, false);
+  assert.deepEqual(after.ids, ids);
+});
+
+test('removing the last match immediately returns to the unfiltered position', () => {
+  const ids = ['a', 'b', 'c'];
+  const positions = { 'stack/': { top: 'b', ids } };
+  const done = (id: string) => id !== 'a';
+  const before = collectionView(STACK, ids, 'pending', positions, done);
+  const after = collectionView(STACK, ['b', 'c'], 'pending', positions, done, before.visit);
+  assert.deepEqual(after.ids, ['b', 'c']);
+  assert.equal(after.filter, null);
+  assert.equal(after.top, 'b');
+  assert.equal(after.canFilter, false);
 });
 
 test('a removed top sheet falls through to the same surviving neighbor in the card and the deck', () => {
   const positions = { 'recent/': { top: 'b', ids: ['a', 'b', 'c'] } };
-  for (const preview of [true, false]) {
-    const top = (ids: string[]) => collectionView(RECENT, ids, null, positions, () => false, preview).top;
-    assert.equal(top(['a', 'c']), 'c');
-    assert.equal(top(['new', 'a']), 'a');
-    assert.equal(top(['new']), 'new');
-    assert.equal(top([]), '');
-  }
+  const top = (ids: string[]) => collectionView(RECENT, ids, null, positions, () => false).top;
+  assert.equal(top(['a', 'c']), 'c');
+  assert.equal(top(['new', 'a']), 'a');
+  assert.equal(top(['new']), 'new');
+  assert.equal(top([]), '');
 });

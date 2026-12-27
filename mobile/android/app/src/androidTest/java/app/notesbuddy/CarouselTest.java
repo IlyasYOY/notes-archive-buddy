@@ -212,10 +212,7 @@ public class CarouselTest extends Sandbox {
     flip(-1);
     photo("blue");
     tap("card-recent");
-    tap("filter-done");
-    assertTrue(phone.wait(Until.hasObject(By.text("Здесь пока пусто")), 3000));
-    tap("filter-done");
-    tap("filter-pending");
+    expectNoFilters();
     photo("sheets");
     hold("deck-top");
     photo("select");
@@ -234,7 +231,7 @@ public class CarouselTest extends Sandbox {
     flip(-1);
     flip(-1);
     tap("card-recent");
-    assertTrue(find("filter-pending").isSelected());
+    expectNoFilters();
     hold("deck-top");
     find("choice-p-1");
     find("choice-p-2");
