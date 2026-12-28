@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 if getattr(sys, "frozen", False):
-    VAR = Path.home() / "Library" / "Application Support" / "Notes Archive Buddy" / "var"
+    VAR = Path.home() / "Library" / "Application Support" / "app.notesbuddy.archive.mac" / "var"
     MODELS = ROOT / "models"
 else:
     VAR = ROOT / "var"
@@ -76,11 +76,7 @@ def verified_model(name: str, *, download: bool = False) -> Path:
         ):
             continue
         if not download:
-            target = (
-                f"models-{name}"
-                if name in ("vl", "crnn", "pp6", "qwen", "orientation")
-                else "models"
-            )
+            target = f"models-{name}"
             raise FileNotFoundError(
                 f"Нет проверенного файла {name}/{filename}. Выполни make {target}."
             )

@@ -1,6 +1,6 @@
 import AppKit
 
-let icon = NSImage(contentsOfFile: "web/mark.svg")!
+let icon = NSImage(contentsOfFile: "native/Mac/mark.svg")!
 let output = CommandLine.arguments.dropFirst().first ?? ".build/macos/book.iconset"
 for size in [16, 32, 128, 256, 512] {
     for scale in [1, 2] {

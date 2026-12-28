@@ -1,0 +1,46 @@
+name: Publish macOS release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact version from make mac-version
+        required: true
+        type: string
+      source_run_id:
+        description: Successful macOS run for the current main push
+        required: true
+        type: string
+
+permissions: {}
+concurrency: macos-publication
+
+jobs:
+  publish:
+    if: >-
+      github.repository_id == '1507716156' && github.repository_owner_id == '18665585' &&
+      github.repository == 'IlyasYOY/notes-archive-buddy' && github.ref == 'refs/heads/main' &&
+      github.event.repository.private == false && vars.NAB_PUBLIC_MACOS == 'true' &&
+      github.actor_id == github.repository_owner_id && github.triggering_actor == github.repository_owner
+    runs-on: macos-15
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      RUN_ID: ${{ inputs.source_run_id }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify source and download signed artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$VERSION" = "$(make -s mac-version)"
+          python3 scripts/release.py fetch "$RUN_ID" "$VERSION"
+      - run: bash scripts/mac-verify.sh . "$VERSION"
+      - name: Publish the verified DMG
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release.py publish macos "$VERSION"

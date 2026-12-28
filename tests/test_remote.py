@@ -18,7 +18,7 @@ from margin.files import dump, load
 from margin.fixtures import paper, scene
 from margin.orientation import consensus
 from margin.photos import PendingPhoto, decode_photo
-from margin.server import Conflict, Studio
+from margin.studio import Conflict, Studio
 from margin.vision import encode
 
 ASTRA = "gpt-6.3-astra"

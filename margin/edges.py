@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import base64
+import json
+import subprocess
 
 import cv2 as cv
 import numpy as np
 
-from .engines import Vision
 from .files import ROOT
 from .vision import clockwise, dimensions, encode, fit
 
@@ -27,6 +28,46 @@ def corners(reply, frame, mode):
     if mode == "spread" and not 1.09 <= width / height <= 2.05:
         return None
     return quad
+
+
+class Vision:
+    name = "vision"
+
+    def __init__(self):
+        self.child = subprocess.Popen(
+            [ROOT / ".build" / "vision"],
+            cwd=ROOT,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+        try:
+            self.info = self.call("info")
+        except Exception:
+            self.close()
+            raise
+
+    def call(self, op, **options):
+        request = {"op": op, **options}
+        self.child.stdin.write(json.dumps(request) + "\n")
+        self.child.stdin.flush()
+        line = self.child.stdout.readline()
+        if not line:
+            raise RuntimeError("Процесс Vision завершился")
+        result = json.loads(line)
+        if "error" in result:
+            raise RuntimeError(f"Vision · {result['error']}")
+        return result
+
+    def close(self):
+        self.child.stdin.close()
+        try:
+            self.child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.child.kill()
+            self.child.wait()
+        self.child.stdout.close()
 
 
 class EdgeFinder:

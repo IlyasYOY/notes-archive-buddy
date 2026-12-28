@@ -8,7 +8,6 @@ from margin import vision
 from margin.capture import Session
 from margin.edges import corners
 from margin.fixtures import paper, scene
-from margin.metrics import metadata
 
 
 def test_sparse_side_only_passes_when_other_page_is_sharp():
@@ -58,15 +57,6 @@ def test_clipped_document_requires_valid_corners(monkeypatch, tmp_path):
     result = session.feed(frame, t=0.95, action="manual", quad=quad)
     assert result["item"]["quality"]["geometry"] == "manual"
     assert session.finish(1)["pages"] == 2
-
-
-def test_generated_draft_cannot_populate_fields():
-    assert metadata({"text": "15.08.2020\n42", "generated": True}) == {
-        "dates": [],
-        "pageNumber": None,
-        "topicCandidate": None,
-        "notebook": None,
-    }
 
 
 @pytest.mark.parametrize("label", [True, False])

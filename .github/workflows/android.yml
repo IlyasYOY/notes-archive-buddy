@@ -1,74 +1,85 @@
 name: Android
 on:
   pull_request:
-    paths: &inputs
-      - 'mobile/**'
-      - 'scripts/android_*.py'
-      - 'models.lock.json'
-      - '.github/workflows/android.yml'
+  workflow_dispatch:
   push:
     branches: [main]
-    paths: *inputs
-  workflow_dispatch:
+    paths:
+      - 'mobile/**'
+      - 'margin/**'
+      - 'scripts/android_*.py'
+      - 'scripts/release.py'
+      - 'Makefile'
+      - 'models.lock.json'
+      - 'uv.lock'
+      - 'pyproject.toml'
+      - '.github/workflows/android.yml'
 
 permissions:
   contents: read
+
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     outputs:
       build: ${{ steps.release.outputs.build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: mobile/package-lock.json
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
         with:
           distribution: temurin
-          java-version: 17
-      - uses: astral-sh/setup-uv@v6
-      - run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;35.0.0"
+          java-version: '17'
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"'
       - run: make android-setup android-check android-assets
-      - working-directory: mobile/android
-        run: ./gradlew assembleDebug
-      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.NAB_RELEASE_ENABLED == 'true'
-        id: release
+      - run: ./gradlew assembleDebug
+        working-directory: mobile/android
+      - id: release
+        if: >-
+          github.repository_id == '1507716156' && github.repository_owner_id == '18665585' &&
+          github.repository == 'IlyasYOY/notes-archive-buddy' && github.ref == 'refs/heads/main' &&
+          github.event_name == 'push' && github.event.repository.private == false &&
+          vars.NAB_PUBLIC_ANDROID == 'true'
         working-directory: mobile/android
         run: |
-          # Run 3 published 0.1.3. Local APKs used codes through 10 before run 4.
-          export NAB_BUILD=$((GITHUB_RUN_NUMBER + 7))
+          # Reserve codes through 23 for pre-public builds. Re-runs reuse the same code.
+          export NAB_BUILD=$((GITHUB_RUN_NUMBER + 23))
           ./gradlew -Pphone assembleRelease
           echo "build=$NAB_BUILD" >> "$GITHUB_OUTPUT"
-      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.NAB_RELEASE_ENABLED == 'true'
-        uses: actions/upload-artifact@v4
+      - if: steps.release.outputs.build != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: unsigned
-          path: mobile/android/app/build/outputs/apk/release/*unsigned.apk
-          if-no-files-found: error
+          name: android-unsigned-${{ github.run_attempt }}
+          path: mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
           retention-days: 1
-  publish:
+          if-no-files-found: error
+
+  sign:
     needs: verify
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.NAB_RELEASE_ENABLED == 'true'
-    runs-on: ubuntu-latest
+    if: needs.verify.outputs.build != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     environment: android-release
+    permissions: {}
     env:
       NAB_BUILD: ${{ needs.verify.outputs.build }}
-    permissions:
-      contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
-          name: unsigned
-      - uses: actions/setup-java@v5
+          name: android-unsigned-${{ github.run_attempt }}
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
         with:
           distribution: temurin
-          java-version: 17
-      - run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "build-tools;35.0.0"
+          java-version: '17'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"'
       - name: Sign and verify
         env:
           KEYSTORE: ${{ secrets.NAB_STORE_BASE64 }}
@@ -86,11 +97,35 @@ jobs:
           "$tool" verify --print-certs NotesArchiveBuddy.apk > certificate.txt
           "$tool" verify --print-certs-pem NotesArchiveBuddy.apk | openssl x509 -outform DER > signer.der
           echo '900882a94ced2cecc4457fddafae2baf739e3f31cf3af70f52c8f286e42ebd0c  signer.der' | sha256sum -c -
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging NotesArchiveBuddy.apk |
-            grep -F "package: name='app.notesbuddy' versionCode='$NAB_BUILD' versionName='0.1.$NAB_BUILD'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging NotesArchiveBuddy.apk > badging.txt
+          grep -F "package: name='app.notesbuddy' versionCode='$NAB_BUILD' versionName='0.1.$NAB_BUILD'" badging.txt
           sha256sum NotesArchiveBuddy.apk > SHA256SUMS
-      - name: Publish private release
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-signed-${{ github.run_attempt }}
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            NotesArchiveBuddy.apk
+            SHA256SUMS
+            certificate.txt
+
+  publish:
+    needs: [verify, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency: android-publication
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: android-signed-${{ github.run_attempt }}
+      - name: Publish checked APK
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh release create "android-0.1.$NAB_BUILD" --target "$GITHUB_SHA" --generate-notes NotesArchiveBuddy.apk SHA256SUMS certificate.txt
+          BUILD: ${{ needs.verify.outputs.build }}
+        run: python3 scripts/release.py publish android "0.1.$BUILD"

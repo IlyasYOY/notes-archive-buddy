@@ -1,12 +1,8 @@
 import Foundation
 import Security
 
-// Keep the local Mac client isolated from the installed menu bar app.
-#if NAB_LOCAL
-let service = "Notes Archive Buddy Local"
-#else
-let service = "Notes Archive Buddy"
-#endif
+// Do not inherit credentials or Wi-Fi pairing from either prototype.
+let service = "app.notesbuddy.archive.mac"
 #if KEYCHAIN_TEST
 let account = "test-" + UUID().uuidString
 #else

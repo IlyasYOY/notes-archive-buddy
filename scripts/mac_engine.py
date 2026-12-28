@@ -17,12 +17,12 @@ import cv2 as cv
 from PIL import UnidentifiedImageError
 
 from margin import keychain
-from margin.files import ROOT, private_dir
+from margin.files import ROOT, VAR, private_dir
 from margin.library import checked, readings
 from margin.mac_scan import ScanGate, preview
 from margin.orientation import classifier
 from margin.remote import RemoteError
-from margin.server import MIB, Conflict, Studio, thumbnails
+from margin.studio import MIB, Conflict, Studio, thumbnails
 from margin.sync_net import Wifi
 from margin.sync_store import SyncStore
 
@@ -294,8 +294,7 @@ def main():
         with tempfile.TemporaryDirectory() as directory:
             run(Path(directory), sys.stdin.buffer, sys.stdout.buffer, probe=True)
     elif not sys.argv[1:] and getattr(sys, "frozen", False):
-        base = Path.home() / "Library" / "Application Support" / "Notes Archive Buddy Local"
-        run(base / "var" / "sessions", sys.stdin.buffer, sys.stdout.buffer)
+        run(VAR / "sessions", sys.stdin.buffer, sys.stdout.buffer)
     else:
         raise SystemExit(2)
 

@@ -1,30 +1,21 @@
 [project]
-name = "margin-poc"
+name = "notes-archive-buddy"
 version = "0.1.0"
-description = "Notes Archive Buddy · local webcam and optical recognition experiments"
+description = "Notes Archive Buddy · native notebook scanner and local archive"
 requires-python = ">=3.12,<3.14"
 dependencies = [
   "numpy>=2.2,<3",
   "opencv-python-headless>=4.11,<5",
   "pillow>=11,<13",
-  "rapidfuzz>=3.10,<4",
   "pyyaml>=6.0.2,<7",
   "onnxruntime>=1.21,<2",
 ]
 
 [dependency-groups]
-vl = [
-  "transformers>=5.3,<6",
-  "torch>=2.7,<3",
-  "torchvision>=0.22,<1",
-  "sentencepiece>=0.2,<1",
-]
 dev = ["pytest>=8.3,<10", "ruff>=0.11,<1"]
-browser = ["playwright>=1.52,<2"]
 macos = [
     "certifi>=2026.11.20 ; sys_platform == 'darwin'",
     "pyinstaller==6.16.0 ; sys_platform == 'darwin'",
-    "rumps==0.4.0 ; sys_platform == 'darwin'",
 ]
 
 [tool.ruff]

@@ -1,4 +1,4 @@
-# Apple Silicon, local development only. The existing mac-app release path is independent.
+# Native Apple Silicon app and bundled processor.
 NATIVE := .build/native
 MAC_SOURCES := $(wildcard native/Mac/*.swift)
 SWIFT_MAC := swiftc -swift-version 6 -target arm64-apple-macosx15.0 -module-cache-path .build/clang
@@ -11,19 +11,19 @@ MAC_PY := $(MAC_ENV) uv run --offline --no-sync --no-cache --python 3.13 python
 
 .PHONY: setup-mac-native mac-native mac-processor check-mac-swift
 setup-mac-native:
-	uv sync --locked --inexact --group browser
+	uv sync --locked --inexact
 	$(MAC_ENV) uv sync --locked --managed-python --python 3.13 --group macos --no-dev
 	$(MAKE) models-orientation
 
 $(NATIVE)/keychain: native/Keychain.swift native/Mac/Makefile
 	mkdir -p $(NATIVE)
-	swiftc -target arm64-apple-macosx15.0 -D NAB_LOCAL -O -module-cache-path .build/clang $< -o $@
+	swiftc -target arm64-apple-macosx15.0 -O -module-cache-path .build/clang $< -o $@
 
 $(NATIVE)/vision: native/Vision.swift native/Mac/Makefile
 	mkdir -p $(NATIVE)
 	swiftc -target arm64-apple-macosx15.0 -O -module-cache-path .build/clang $< -o $@
 
-$(NATIVE)/book.icns: web/mark.svg scripts/mac-icon.swift
+$(NATIVE)/book.icns: native/Mac/mark.svg scripts/mac-icon.swift
 	mkdir -p $(NATIVE)/book.iconset
 	swift -module-cache-path .build/clang scripts/mac-icon.swift $(NATIVE)/book.iconset
 	iconutil -c icns $(NATIVE)/book.iconset
@@ -39,8 +39,7 @@ $(PROCESSOR): scripts/mac_engine.py $(wildcard margin/*.py) models.lock.json uv.
 		--add-data "$(CURDIR)/var/models/orientation/inference.onnx:models/orientation" \
 		--add-data "$(CURDIR)/var/models/orientation/inference.yml:models/orientation" \
 		--add-binary "$(CURDIR)/$(NATIVE)/keychain:.build" --add-binary "$(CURDIR)/$(NATIVE)/vision:.build" \
-		--collect-binaries onnxruntime --exclude-module torch --exclude-module transformers \
-		--exclude-module playwright scripts/mac_engine.py
+		--collect-binaries onnxruntime scripts/mac_engine.py
 	$@ --probe </dev/null
 
 check-mac-swift:
@@ -82,3 +81,7 @@ test-sync-android: sync-test-apks
 
 test-sync-vpn: sync-test-apks
 	$(PY) -m scripts.sync_device_test
+
+.PHONY: mac-version
+mac-version:
+	@printf '%s\n' "$(MAC_LOCAL_VERSION)"
