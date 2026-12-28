@@ -28,6 +28,8 @@ import SwiftUI
 
 @main @MainActor
 enum NativeTests {
+    static var wifiButton = CGRect.zero
+    static var stopButton = CGRect.zero
     static let suiteName = "app.notesbuddy.tests." + UUID().uuidString
     static let base = URL(filePath: CommandLine.arguments[2], directoryHint: .isDirectory)
     static let photos = URL(filePath: CommandLine.arguments[3], directoryHint: .isDirectory)
@@ -129,12 +131,11 @@ enum NativeTests {
         window.appearance = NSAppearance(named: .aqua)
         // The test build uses only loopback and never publishes Bonjour.
         book.wifi.resume(book)
-        try await until("Размер окна перед приглашением") {
-            window.contentView?.bounds.size == NSSize(width: 1110, height: 758)
+        // Wait for SwiftUI to reposition the button after the narrow layout.
+        try await until("Кнопка синхронизации в боковой панели") {
+            wifiButton.midX > 180 && wifiButton.midY > 600
         }
-        window.contentView?.layoutSubtreeIfNeeded()
-        window.displayIfNeeded()
-        try await click(window, 202, 678)
+        try await click(window, wifiButton.midX, wifiButton.midY)
         try await until("Локальное приглашение") { book.wifi.state.port > 0 }
         let port = book.wifi.state.port
         window.miniaturize(nil)

@@ -149,6 +149,9 @@ struct SidebarActivity: View {
                             .disabled(queue.stopRequested)
                             .opacity(queue.stopRequested ? 0.45 : 1)
                             .accessibilityLabel("Остановить очередь")
+                            #if NAB_TESTS
+                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { NativeTests.stopButton = $0 }
+                            #endif
                             .help("Остановить после текущего запроса")
                         }
                     }.foregroundStyle(Color.pine)

@@ -223,6 +223,9 @@ struct WifiButton: View {
         .buttonStyle(.plain)
         .foregroundStyle(warning || state.unlinking ? Color.warn : Color.pine)
         .accessibilityLabel("Синхронизация по Wi-Fi")
+        #if NAB_TESTS
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { NativeTests.wifiButton = $0 }
+        #endif
         .accessibilityValue(state.unlinking ? "Ожидаем разрыва" : moving ? "Обмен" :
             warning ? "Ошибка" : state.paired ? "Телефон связан" : "Связать телефон")
         .help(state.paired ? "Синхронизация по Wi-Fi" : "Связать телефон")
