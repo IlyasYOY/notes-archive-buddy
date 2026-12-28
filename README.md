@@ -29,7 +29,7 @@
 | Клиент | Требования | Сборка из корня проекта |
 | --- | --- | --- |
 | [Android](mobile/README.md#локальная-сборка) | Android 10+, arm64. Для сборки нужны JDK 17, SDK 36, Node.js 22.11+, Make и uv | `make android-setup`, затем `NAB_BUILD=26 make android-apk` |
-| [Mac](native/Mac/README.md#запуск) | Apple Silicon, macOS 15+, Swift 6, Make и uv | `make setup-mac-native`, затем `make mac-native` |
+| [Mac](native/Mac/README.md#запуск) | Apple Silicon, macOS 15+, Swift 6.2+, Make и uv | `make setup-mac-native`, затем `make mac-native` |
 
 При подготовке сборки загружаются зависимости и [модель ориентации](models.lock.json). В [Releases](https://github.com/IlyasYOY/notes-archive-buddy/releases) выбирай APK для Android и DMG для нативного Mac. Если подходящего выпуска ещё нет, используй исходники. Старые ZIP для Mac открывают браузерный прототип.
 

@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   verify:
-    runs-on: macos-15
+    name: macOS build and tests
+    runs-on: macos-26
     timeout-minutes: 35
     outputs:
       version: ${{ steps.bundle.outputs.version }}
@@ -44,7 +45,7 @@ jobs:
   sign:
     needs: verify
     if: needs.verify.outputs.version != ''
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 15
     environment: macos-release
     steps:
