@@ -16,7 +16,8 @@ plist="$app/Contents/Info.plist"
 [[ $(plutil -extract CFBundleVersion raw "$plist") == "$version" ]]
 [[ $(plutil -extract CFBundleExecutable raw "$plist") == Notebook ]]
 [[ $(plutil -extract LSMinimumSystemVersion raw "$plist") == 15.0 ]]
-lipo -verify_arch arm64 "$app/Contents/MacOS/Notebook"
+# Xcode 26.6 lipo treats every argument after -verify_arch as an architecture.
+lipo "$app/Contents/MacOS/Notebook" -verify_arch arm64
 codesign --verify --strict --deep "$app"
 if [[ ${3:-} != --test-adhoc ]]; then
   cert=$(mktemp -d)
