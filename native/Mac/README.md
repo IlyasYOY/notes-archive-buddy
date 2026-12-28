@@ -19,7 +19,7 @@ open "output/macos/Notes Archive Buddy.app"
 
 ## Homebrew
 
-Для Apple Silicon на macOS 15 и новее. Перед тем как доверить Homebrew установку, проверь Cask в репозитории. Если твоя версия Homebrew не поддерживает `brew trust`, пропусти эту команду. Сначала проверь, что [выпуск macOS](https://github.com/IlyasYOY/notes-archive-buddy/releases) содержит DMG и что для него опубликован Cask. До этого используй сборку из исходников. Приложение подписано локально, без нотариального заверения Apple. Если macOS блокирует загрузку, собери приложение из исходников.
+Для Apple Silicon на macOS 15 и новее. Перед тем как доверить Homebrew установку, проверь Cask в репозитории. Если твоя версия Homebrew не поддерживает `brew trust`, пропусти эту команду. Установочный DMG доступен в [выпусках macOS](https://github.com/IlyasYOY/notes-archive-buddy/releases), его версия и контрольная сумма указаны в [Cask](../../Casks/notes-archive-buddy.rb). Приложение подписано локально, без нотариального заверения Apple. Если macOS блокирует загрузку, собери приложение из исходников.
 
 ```sh
 brew tap ilyasyoy/notes-archive-buddy https://github.com/IlyasYOY/notes-archive-buddy.git
