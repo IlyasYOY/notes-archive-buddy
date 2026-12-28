@@ -119,6 +119,7 @@ enum NativeTests {
         try await snap(window, "01-empty-dark")
         book.sidebarShown = false
         window.setContentSize(NSSize(width: 645, height: 590))
+        window.center()
         try await snap(window, "01-empty-collapsed")
         book.wifi.resume(book)
         try await click(window, 67, 47)
@@ -126,14 +127,10 @@ enum NativeTests {
         book.sidebarShown = true
         try await until("Отмена скрытого приглашения") { book.wifi.state.port == 0 }
         try await snap(window, "01-empty-narrow")
-        window.setContentSize(NSSize(width: 1110, height: 758))
-        window.center()
-        window.appearance = NSAppearance(named: .aqua)
+        // Open the sidebar popover while the compact window is still fully visible.
         // The test build uses only loopback and never publishes Bonjour.
-        book.wifi.resume(book)
-        // Wait for SwiftUI to reposition the button after the narrow layout.
         try await until("Кнопка синхронизации в боковой панели") {
-            wifiButton.midX > 180 && wifiButton.midY > 600
+            wifiButton.midX > 150 && wifiButton.midY > 450
         }
         try await click(window, wifiButton.midX, wifiButton.midY)
         try await until("Локальное приглашение") { book.wifi.state.port > 0 }
@@ -149,6 +146,9 @@ enum NativeTests {
         _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
         try check(window.isVisible, "Возврат из Dock")
 
+        window.setContentSize(NSSize(width: 1110, height: 758))
+        window.center()
+        window.appearance = NSAppearance(named: .aqua)
         for (name, color) in [("Дневник", "moss"), ("Испанский", "clay"), ("Идеи", "blue")] {
             book.saveSettings(["action": "book", "name": name, "color": color, "prompt": "Тестовая инструкция"])
             try await verify(book)
