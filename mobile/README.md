@@ -4,7 +4,9 @@
 
 ## Установка
 
-Скачай `NotesArchiveBuddy.apk` из [выпуска Android](https://github.com/IlyasYOY/notes-archive-buddy/releases). Для проверки приложены `SHA256SUMS` и `certificate.txt`. Открой APK в файловом менеджере. Если Android запросит разрешение на установку, ограничь его этим источником.
+Для Android 10 и новее на arm64 скачай [NotesArchiveBuddy.apk](https://github.com/IlyasYOY/notes-archive-buddy/releases/latest/download/NotesArchiveBuddy.apk). В [последнем выпуске Android](https://github.com/IlyasYOY/notes-archive-buddy/releases/latest) рядом с APK лежат `SHA256SUMS` и `certificate.txt`. Открой APK в файловом менеджере. Если Android запросит разрешение на установку, ограничь его этим источником.
+
+Чтобы проверить загрузку на Mac, сохрани APK и `SHA256SUMS` из одного выпуска в общую папку. В этой папке выполни `shasum -a 256 -c SHA256SUMS`. Если установлен Android SDK, проверь подпись через `apksigner verify --print-certs NotesArchiveBuddy.apk`. Отпечаток сертификата SHA-256 должен совпасть с `900882a94ced2cecc4457fddafae2baf739e3f31cf3af70f52c8f286e42ebd0c`.
 
 Выпуск использует пакет `app.notesbuddy`. Локальная сборка `app.notesbuddy.preview` имеет отдельный архив и отладочную подпись. Установка выпуска рядом с preview не переносит данные. Удаление приложения может удалить его архив. Перед обновлением экспортируй резервную копию.
 
