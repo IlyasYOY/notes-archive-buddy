@@ -115,12 +115,21 @@ def publish(platform, release):
     check_tags(tags.splitlines(), prefix, release)
     tag = prefix + release
     sha = current()
+    guide = f"https://github.com/{REPO}/blob/{tag}"
     notes = (
-        "Apple Silicon · macOS 15+. Локальная подпись без нотариального заверения Apple. "
-        "Первый запуск нативной версии создаёт отдельный пустой архив. Свяжите телефон заново."
+        "**Apple Silicon · macOS 15+**\n\n"
+        f"Скачайте `{DMG}` и перенесите приложение в «Программы». "
+        "Подпись локальная, без нотариального заверения Apple. macOS может заблокировать запуск.\n\n"
+        "При первом переходе на нативную версию создаётся пустая библиотека. "
+        "Старые архивы остаются на диске. Свяжите телефон заново.\n\n"
+        f"[Установка и переход со старой версии]({guide}/native/Mac/README.md#homebrew)"
         if mac
-        else "Android 10+ · arm64. Проверьте SHA256SUMS и certificate.txt перед установкой."
+        else "**Android 10+ · arm64**\n\n"
+        f"Скачайте `{APK}` и откройте его на телефоне. Перед обновлением сохраните "
+        "резервную копию архива. Установите новую версию поверх предыдущей.\n\n"
+        f"[Проверка загрузки и подписи]({guide}/mobile/README.md#установка)"
     )
+    notes += f" · [Синхронизация по Wi-Fi]({guide}/docs/SYNC.md)"
     cmd = ["gh", "release"]
     subprocess.run(
         [
