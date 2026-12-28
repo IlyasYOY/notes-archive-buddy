@@ -42,6 +42,16 @@ def main():
         folder = app / "build/generated/assets"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "orientation.onnx").write_bytes(model.read_bytes())
+        notices = folder / "licenses"
+        notices.mkdir(exist_ok=True)
+        for name, source in {
+            "MIT.txt": ROOT / "LICENSE",
+            "Apache-2.0.txt": ROOT / "LICENSES/Apache-2.0.txt",
+            "NOTICE.md": ROOT / "THIRD_PARTY_NOTICES.md",
+            "React.txt": ROOT / "mobile/node_modules/react/LICENSE",
+            "React-Native.txt": ROOT / "mobile/node_modules/react-native/LICENSE",
+        }.items():
+            (notices / name).write_bytes(source.read_bytes())
 
 
 if __name__ == "__main__":

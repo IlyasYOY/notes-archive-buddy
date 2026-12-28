@@ -41,7 +41,8 @@ extension NativeTests {
         try await snap(window, "20-collapsed")
         try await click(window, 32, 46)
         try check(book.sidebarShown, "Возврат к управлению очередью")
-        try await click(window, 167, 678)
+        try await until("Кнопка остановки очереди") { !stopButton.isEmpty }
+        try await click(window, stopButton.midX, stopButton.midY)
         try check(run.stopRequested && run.completed == 1, "Кнопка остановки")
         let updated = visible.compactMap { book.library?.byID[$0.id] }
         try check(updated.map { book.mark(for: $0) } == [.done, .sending, .blank], "Отмена ожидания")

@@ -17,7 +17,8 @@ trap cleanup EXIT
 ssl="$(brew --prefix openssl@3)/bin/openssl"
 # Convert the encrypted backup to the import format supported by security(1).
 # Use a one-time password for the temporary keychain and import.
-export IMPORT_PASS="$("$ssl" rand -hex 24)"
+export IMPORT_PASS
+IMPORT_PASS="$("$ssl" rand -hex 24)"
 printf %s "$MAC_P12_BASE64" | base64 -D > "$work/backup.p12"
 "$ssl" pkcs12 -in "$work/backup.p12" -passin env:MAC_SIGNING_PASSWORD -nokeys -out "$work/cert.pem"
 "$ssl" pkcs12 -in "$work/backup.p12" -passin env:MAC_SIGNING_PASSWORD -nocerts -passout env:MAC_SIGNING_PASSWORD -out "$work/key.pem"
@@ -48,6 +49,4 @@ codesign --force --deep --timestamp=none --keychain "$keychain" --sign 'Notes Ar
 codesign --verify --strict --deep "$app"
 codesign --display --extract-certificates="$work/cert" "$app"
 test "$(shasum -a 256 "$work/cert0" | cut -d' ' -f1)" = da8d8b2da7dde27b3b4616e917b29dbe3409823b6b46b47e02041cb5bbff8690
-zip=Notes-Archive-Buddy-macOS-arm64.zip
-ditto -c -k --keepParent "$app" "$out/$zip"
-(cd "$out" && shasum -a 256 "$zip" > SHA256SUMS)
+bash scripts/mac-dmg.sh "$app" "$out"

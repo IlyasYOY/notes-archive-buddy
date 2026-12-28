@@ -24,7 +24,7 @@ extension NativeTests {
             config.environment = ["PATH": "/usr/bin:/bin"]
             let app = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
             try check(
-                app.bundleIdentifier == "app.notesbuddy.mac.local" && app.bundleURL?.path == url.path,
+                app.bundleIdentifier == "app.notesbuddy.archive.mac" && app.bundleURL?.path == url.path,
                 "Запущен другой пакет")
             running = app
             try await until("Запуск приложения через Launch Services") {

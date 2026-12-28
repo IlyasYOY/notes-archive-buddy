@@ -197,7 +197,15 @@ def bundle(home):
             check=True,
         )
         other.append(dst.read_bytes())
-    sessions = home / "Library/Application Support/Notes Archive Buddy Local/var/sessions"
+    support = home / "Library/Application Support"
+    prototypes = [
+        support / name / "var/sessions"
+        for name in ("Notes Archive Buddy", "Notes Archive Buddy Local")
+    ]
+    for folder in prototypes:
+        folder.mkdir(parents=True)
+        (folder / "sentinel").write_text("previous")
+    sessions = support / "app.notesbuddy.archive.mac/var/sessions"
     with packaged(home) as call:
         assert not call("library")["frames"]
         assert (sessions / ".native.lock").exists()
@@ -274,7 +282,9 @@ def bundle(home):
         preview = shared / "files" / frames[chosen[0].replace(".original", ".preview")]
         assert preview.read_bytes().startswith(b"\x89PNG")
         assert len(call("library")["frames"]) == 4
-    assert not (home / "Library/Application Support/Notes Archive Buddy").exists()
+    for folder in prototypes:
+        assert list(folder.iterdir()) == [folder / "sentinel"]
+        assert (folder / "sentinel").read_text() == "previous"
     assert not list(home.rglob("*.key"))
     print("OK · автономный обработчик .app, JPEG, PNG, HEIC, оригиналы, пересборка и старый формат")
 

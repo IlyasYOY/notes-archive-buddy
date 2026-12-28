@@ -1,1 +1,1 @@
-"""Offline experiments with notebook capture."""
+"""Notebook scanning, storage and synchronization."""

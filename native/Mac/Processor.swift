@@ -18,7 +18,7 @@ private struct Envelope<Value: Decodable>: Decodable {
 /// All mutable process and pipe state is confined to this serial queue. In particular we never
 /// concurrently write a header and an image, or wait for a child on the UI thread.
 private final class Connection: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "app.notesbuddy.mac.local.processor", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "app.notesbuddy.archive.mac.processor", qos: .userInitiated)
     private let executable: URL
     private let arguments: [String]
     private let input = Pipe()

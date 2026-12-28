@@ -28,6 +28,8 @@ import SwiftUI
 
 @main @MainActor
 enum NativeTests {
+    static var wifiButton = CGRect.zero
+    static var stopButton = CGRect.zero
     static let suiteName = "app.notesbuddy.tests." + UUID().uuidString
     static let base = URL(filePath: CommandLine.arguments[2], directoryHint: .isDirectory)
     static let photos = URL(filePath: CommandLine.arguments[3], directoryHint: .isDirectory)
@@ -117,6 +119,7 @@ enum NativeTests {
         try await snap(window, "01-empty-dark")
         book.sidebarShown = false
         window.setContentSize(NSSize(width: 645, height: 590))
+        window.center()
         try await snap(window, "01-empty-collapsed")
         book.wifi.resume(book)
         try await click(window, 67, 47)
@@ -124,12 +127,12 @@ enum NativeTests {
         book.sidebarShown = true
         try await until("Отмена скрытого приглашения") { book.wifi.state.port == 0 }
         try await snap(window, "01-empty-narrow")
-        window.setContentSize(NSSize(width: 1110, height: 758))
-        window.center()
-        window.appearance = NSAppearance(named: .aqua)
+        // Open the sidebar popover while the compact window is still fully visible.
         // The test build uses only loopback and never publishes Bonjour.
-        book.wifi.resume(book)
-        try await click(window, 202, 678)
+        try await until("Кнопка синхронизации в боковой панели") {
+            wifiButton.midX > 150 && wifiButton.midY > 450
+        }
+        try await click(window, wifiButton.midX, wifiButton.midY)
         try await until("Локальное приглашение") { book.wifi.state.port > 0 }
         let port = book.wifi.state.port
         window.miniaturize(nil)
@@ -143,6 +146,9 @@ enum NativeTests {
         _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
         try check(window.isVisible, "Возврат из Dock")
 
+        window.setContentSize(NSSize(width: 1110, height: 758))
+        window.center()
+        window.appearance = NSAppearance(named: .aqua)
         for (name, color) in [("Дневник", "moss"), ("Испанский", "clay"), ("Идеи", "blue")] {
             book.saveSettings(["action": "book", "name": name, "color": color, "prompt": "Тестовая инструкция"])
             try await verify(book)

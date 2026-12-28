@@ -23,7 +23,7 @@ def _run(operation, value=b""):
             check=False,
         )
     except FileNotFoundError:
-        raise KeychainError("Связка ключей недоступна. Запусти make capture на Mac.") from None
+        raise KeychainError("Связка ключей недоступна. Проверь установку приложения.") from None
     except (OSError, subprocess.TimeoutExpired):
         raise KeychainError("Нет ответа от Связки ключей macOS.") from None
     if result.returncode == 2 and operation in ("status", "read", "wifi-read"):

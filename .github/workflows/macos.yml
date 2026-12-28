@@ -1,82 +1,70 @@
 name: macOS
 on:
+  pull_request:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - 'margin/**'
-      - 'web/**'
-      - 'native/*.swift'
-      - 'scripts/mac*'
-      - 'models.lock.json'
-      - 'pyproject.toml'
-      - 'uv.lock'
-      - '.github/workflows/macos.yml'
 
 permissions:
   contents: read
+
 jobs:
-  build:
-    if: github.ref == 'refs/heads/main'
-    runs-on: macos-15
+  verify:
+    name: macOS build and tests
+    runs-on: macos-26
+    timeout-minutes: 35
+    outputs:
+      version: ${{ steps.bundle.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
-      - run: uv sync --locked --group macos
-      - run: make check mac-app MAC_VERSION="0.1.$GITHUB_RUN_NUMBER"
-      - uses: actions/upload-artifact@v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+      - run: make setup-mac-native
+      - run: make check test-sync-local
+      - run: make MAC_VERSIONED=1 test-mac-native
+      - id: bundle
+        if: >-
+          github.repository_id == '1507716156' && github.repository_owner_id == '18665585' &&
+          github.repository == 'IlyasYOY/notes-archive-buddy' && github.ref == 'refs/heads/main' &&
+          github.event_name == 'push' && github.event.repository.private == false &&
+          vars.NAB_PUBLIC_MACOS == 'true'
+        run: |
+          version=$(make -s mac-version)
+          mkdir -p .build/macos
+          ditto -c -k --keepParent "output/macos/$version/Notes Archive Buddy.app" .build/macos/unsigned.zip
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - if: steps.bundle.outputs.version != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: unsigned-mac
+          name: mac-unsigned-${{ github.run_attempt }}
           path: .build/macos/unsigned.zip
           if-no-files-found: error
           retention-days: 1
-  publish:
-    needs: build
-    runs-on: macos-15
+
+  sign:
+    needs: verify
+    if: needs.verify.outputs.version != ''
+    runs-on: macos-26
+    timeout-minutes: 15
     environment: macos-release
-    permissions:
-      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
-          name: unsigned-mac
+          name: mac-unsigned-${{ github.run_attempt }}
           path: .build/macos
       - run: bash scripts/mac-sign.sh
         env:
           MAC_P12_BASE64: ${{ secrets.MAC_P12_BASE64 }}
           MAC_SIGNING_PASSWORD: ${{ secrets.MAC_SIGNING_PASSWORD }}
-      - name: Verify unpacked application and publish
-        working-directory: .build/macos
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          zip=Notes-Archive-Buddy-macOS-arm64.zip
-          ditto -x -k "$zip" .
-          codesign --verify --strict --deep 'Notes Archive Buddy.app'
-          env -u GH_TOKEN 'Notes Archive Buddy.app/Contents/MacOS/Notes Archive Buddy' --smoke-test
-          gh release create "macos-v0.1.$GITHUB_RUN_NUMBER" --latest=false --target "$GITHUB_SHA" \
-            --notes 'Apple Silicon · Локальная подпись, без нотариального заверения Apple.' "$zip" SHA256SUMS
-      - name: Update the private Homebrew tap on main
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version="0.1.$GITHUB_RUN_NUMBER"
-          bash scripts/mac-cask.sh "$version"
-          path=Casks/notes-archive-buddy.rb
-          url="repos/$GITHUB_REPOSITORY/contents/$path"
-          gh api "repos/$GITHUB_REPOSITORY/git/trees/main" > "$RUNNER_TEMP/tree.json"
-          args=()
-          if jq -e '.tree[] | select(.path == "Casks")' "$RUNNER_TEMP/tree.json" >/dev/null; then
-            gh api "$url?ref=main" > "$RUNNER_TEMP/cask.json"
-            current=$(jq -r .content "$RUNNER_TEMP/cask.json" | base64 -D | awk -F'"' '/^  version /{print $2}')
-            if [[ "$current" == 0.1.* ]] && (( ${current##*.} >= GITHUB_RUN_NUMBER )); then exit 0; fi
-            args+=(-f "sha=$(jq -r .sha "$RUNNER_TEMP/cask.json")")
-          fi
-          gh api -X PUT "$url" -f branch=main -f message="Update macOS cask to $version" \
-            -f "content=$(base64 < "$path")" "${args[@]}" --silent
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mac-${{ needs.verify.outputs.version }}-${{ github.run_attempt }}
+          path: |
+            .build/macos/Notes-Archive-Buddy-macOS-arm64.dmg
+            .build/macos/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7

@@ -3,17 +3,14 @@
 import hashlib
 import io
 
-import cv2 as cv
 import numpy as np
 import pytest
 from PIL import Image
 
-from margin.capture import Session, replay
-from margin.files import load
-from margin.fixtures import movie, paper, scene
+from margin.capture import Session
+from margin.fixtures import paper, scene
 from margin.vision import (
     analyze,
-    archive_scan,
     center_fold,
     decode_camera,
     encode,
@@ -29,30 +26,6 @@ def pages():
 
 def shot(pages, i=0, **kwargs):
     return scene(*pages[2 * i : 2 * i + 2], size=(960, 540), **kwargs)
-
-
-def test_repeated_turns(pages, tmp_path):
-    source = movie(tmp_path, pages, size=(960, 540))
-    session = replay(source, base=tmp_path / "out")
-    assert session.closed
-    assert session.summary()["captures"] == 5
-    assert session.summary()["pages"] == 10
-    assert len({f["sha256"] for f in session.items}) == 5
-    assert [x["timestamp"] // 1 for x in session.items] == [0, 2, 5, 10, 12]
-    assert {"duplicate", "blur", "hand", "hold", "saved"} <= {
-        event["code"] for event in session.events
-    }
-    for item in session.items:
-        base = session.path / item["id"]
-        assert (base / item["original"]).is_file()
-        full = cv.imread(str(base / "corrected.png"))
-        left, right = [cv.imread(str(base / f"{name}.png")) for name in ("left", "right")]
-        assert np.array_equal(archive_scan(np.hstack([left, right])), full)
-        scans = [cv.imread(str(base / f"{name}-scan.png")) for name in ("left", "right")]
-        assert np.array_equal(np.hstack(scans), full)
-        assert 0.45 < left.shape[1] / full.shape[1] < 0.55
-        assert (base / "left-light.png").is_file()
-    assert load(session.path / "session.json")["closed"]
 
 
 def test_motion_and_focus_restart_dwell(pages, tmp_path):
@@ -187,8 +160,6 @@ def test_reject_unsupported_and_empty_files(tmp_path):
     Image.new("RGB", (320, 200)).save(out, format="PNG")
     with pytest.raises(ValueError):
         decode_camera(out.getvalue())
-    with pytest.raises(ValueError):
-        replay(tmp_path / "missing-video.avi", base=tmp_path)
 
 
 def test_fold_tolerates_two_similarly_dark_bands():

@@ -1,4 +1,4 @@
-"""Shared capture storage and browser/video capture rules."""
+"""Page capture, image processing and original file storage."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from pathlib import Path
 import cv2 as cv
 import numpy as np
 
-from .files import VAR, atomic_write, dump, load, private_dir
+from .files import VAR, atomic_write, dump, private_dir
 from .mac_edges import portions, seam
 from .orientation import upright
 from .vision import (
@@ -30,7 +30,6 @@ from .vision import (
 )
 
 HOLD = 0.60
-VIDEO_HOLD = 0.45
 MAX_GAP = 0.85
 HINTS = {
     "edges": "Покажи все четыре угла на контрастном фоне",
@@ -96,7 +95,7 @@ class Session:
         self.book = book
         self.settings = settings or {}
         self.source = source
-        self.hold = VIDEO_HOLD if source == "video" else HOLD
+        self.hold = HOLD
         self.frames = 0
         self.items = []
         self.issues = []
@@ -259,8 +258,7 @@ class Session:
                 else:
                     item["mode"] = page_layout(color.shape[1], color.shape[0])
             corrected = archive_scan(color) if analysis.mode != "cover" else color
-            # Keep full derivatives only for benchmark replay and non-page frames.
-            if self.source == "video" or analysis.mode == "cover":
+            if analysis.mode == "cover":
                 atomic_write(folder / "corrected.png", encode(corrected))
                 item["corrected"] = "corrected.png"
             if analysis.mode != "cover":
@@ -375,71 +373,3 @@ class Session:
             "item": saved,
             **self.summary(),
         }
-
-
-def replay(
-    path: Path, *, mode=None, rotation=None, base=VAR / "sessions", fps_limit=6, fallback=None
-):
-    if not path.is_file() or path.suffix.lower() not in {".avi", ".webm", ".mp4", ".mov", ".mkv"}:
-        raise ValueError("Нужен локальный видеофайл")
-    meta = path.parent / "session.json"
-    manifest = load(meta) if meta.is_file() else {}
-    clip = manifest.get("clipSettings", {}).get(path.name, {})
-    mode = mode or clip.get("mode", "spread")
-    if rotation is None:
-        rotation = clip.get("rotation", 0)
-    if rotation not in (0, 90, 180, 270) or mode not in ("auto", "cover", "spread", "single"):
-        raise ValueError("Неизвестное положение или формат тетради")
-    video = cv.VideoCapture(str(path))
-    if not video.isOpened():
-        raise ValueError("Запись не открылась")
-    try:
-        fps = video.get(cv.CAP_PROP_FPS)
-        # Chrome's WebM sometimes reports a 1000 Hz time base as its frame rate.
-        # Follow presentation timestamps even if the nominal rate looks plausible.
-        timed = path.suffix.lower() != ".avi" or not 0 < fps < 500
-        if not 0 < fps < 500:
-            fps = manifest.get("settings", {}).get("frameRate")
-            if not isinstance(fps, (int, float)) or not 0 < fps < 500:
-                fps = None
-        session = Session(
-            base,
-            source="video",
-            fallback=fallback,
-            settings={
-                "fps": fps,
-                "step": 1 if timed else max(1, round(fps / fps_limit)),
-                "timing": "timestamps" if timed else "constant",
-                "rotation": rotation,
-                "mode": mode,
-            },
-        )
-        i = 0
-        timestamp, next_sample = -1, 0
-        while video.grab():
-            if timed:
-                current = video.get(cv.CAP_PROP_POS_MSEC) / 1000
-                if not np.isfinite(current) or current < 0 or current <= timestamp:
-                    if not fps:
-                        raise ValueError("В записи нет ни меток времени, ни частоты кадров")
-                    current = timestamp + 1 / fps if i else 0
-                timestamp = current
-            else:
-                timestamp = i / fps
-            if (timed and timestamp >= next_sample) or (
-                not timed and i % session.settings["step"] == 0
-            ):
-                ok, frame = video.retrieve()
-                if not ok:
-                    raise ValueError("Не удалось прочитать кадр")
-                if rotation:
-                    frame = np.ascontiguousarray(np.rot90(frame, -(rotation // 90)))
-                session.feed(frame, mode=mode, t=timestamp, rotation=rotation)
-                next_sample = timestamp + 1 / fps_limit - 0.001
-            i += 1
-        if not i:
-            raise ValueError("Пустая запись")
-        session.finish(timestamp + (1 / fps if fps else 0))
-        return session
-    finally:
-        video.release()

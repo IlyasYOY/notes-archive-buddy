@@ -1,8 +1,6 @@
 /.venv/
-/native/mlx/.venv/
 /var/
 /output/
-/.playwright-cli/
 /.build/
 /.uv-cache/
 /.ruff_cache/
@@ -47,3 +45,6 @@ __pycache__/
 *.keystore
 *.jks
 *.apk
+
+!docs/images/android.png
+!docs/images/macos.png

@@ -18,7 +18,7 @@ struct LibraryGrid: View {
             if !pages.isEmpty || trash {
                 ZStack {
                     if book.canFilter && (book.selection.isEmpty || width >= 680) {
-                        Picker("Фильтр", selection: Binding(get: { book.filter }, set: book.setFilter)) {
+                        Picker("Фильтр", selection: Binding(get: { book.filter }, set: { book.setFilter($0) })) {
                             ForEach(LeafFilter.allCases, id: \.self) { filter in
                                 Text(filter.rawValue).tag(filter)
                             }

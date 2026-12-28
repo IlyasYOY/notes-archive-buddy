@@ -14,7 +14,7 @@ import pytest
 
 from margin import keychain, remote
 from margin.fixtures import paper, scene
-from margin.server import Conflict
+from margin.studio import Conflict
 from margin.vision import encode
 from scripts.mac_engine import LENGTH, MacEngine, run, serve
 

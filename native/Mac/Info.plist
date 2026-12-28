@@ -5,7 +5,7 @@
     <key>CFBundleDevelopmentRegion</key><string>ru</string>
     <key>CFBundleExecutable</key><string>Notebook</string>
     <key>CFBundleIconFile</key><string>book.icns</string>
-    <key>CFBundleIdentifier</key><string>app.notesbuddy.mac.local</string>
+    <key>CFBundleIdentifier</key><string>app.notesbuddy.archive.mac</string>
     <key>CFBundleName</key><string>Notes Archive Buddy</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>

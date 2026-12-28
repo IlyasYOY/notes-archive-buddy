@@ -1,8 +1,0 @@
-[project]
-name = "margin-mlx"
-version = "0.1.0"
-description = "Optional local handwriting reader for Apple Silicon"
-requires-python = ">=3.12,<3.13"
-dependencies = [
-  "mlx-vlm>=0.3.4,<2",
-]

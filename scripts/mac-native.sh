@@ -13,6 +13,10 @@ mkdir -p "$contents/MacOS" "$contents/Resources"
 cp "$build/Notebook" "$contents/MacOS/"
 cp "$build/book.icns" "$contents/Resources/"
 ditto --noextattr --norsrc "$build/dist/Processor" "$contents/Resources/Processor"
+notices="$contents/Resources/Licenses"
+mkdir -p "$notices"
+cp LICENSE THIRD_PARTY_NOTICES.md LICENSES/*.txt "$notices/"
+"$build/python/bin/python" scripts/mac_notices.py "$notices"
 cp native/Mac/Info.plist "$contents/Info.plist"
 plutil -insert CFBundleShortVersionString -string "$1" "$contents/Info.plist"
 plutil -insert CFBundleVersion -string "$1" "$contents/Info.plist"
@@ -34,7 +38,7 @@ processor="$PWD/$contents/Resources/Processor/Processor"
 
 # Replace only a bundle produced by this target, after the new copy passed verification.
 if [[ -e "$out/$name" ]]; then
-    [[ ! -L "$out/$name" && $(plutil -extract CFBundleIdentifier raw "$out/$name/Contents/Info.plist") == app.notesbuddy.mac.local ]]
+    [[ ! -L "$out/$name" && $(plutil -extract CFBundleIdentifier raw "$out/$name/Contents/Info.plist") == app.notesbuddy.archive.mac ]]
     mv "$out/$name" "$stage/old.app"
 fi
 if ! mv "$app" "$out/$name"; then
