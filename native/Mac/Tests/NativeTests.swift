@@ -129,6 +129,11 @@ enum NativeTests {
         window.appearance = NSAppearance(named: .aqua)
         // The test build uses only loopback and never publishes Bonjour.
         book.wifi.resume(book)
+        try await until("Размер окна перед приглашением") {
+            window.contentView?.bounds.size == NSSize(width: 1110, height: 758)
+        }
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
         try await click(window, 202, 678)
         try await until("Локальное приглашение") { book.wifi.state.port > 0 }
         let port = book.wifi.state.port

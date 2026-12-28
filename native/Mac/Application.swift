@@ -188,6 +188,13 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
 final class LibraryWindow: NSWindow {
     weak var book: Notebook?
 
+    #if NAB_TESTS
+        // Keep the fixture geometry even on a runner whose virtual display is smaller.
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+            frameRect
+        }
+    #endif
+
     // An already occluded window has no further occlusion change on orderOut.
     override func orderOut(_ sender: Any?) {
         book?.stopScanning()
