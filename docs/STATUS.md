@@ -18,6 +18,8 @@ Mac-only changes in `native/` or known Mac scripts skip Android. Android-only ch
 
 ### Android scenarios
 
+In `make android-test`, `OverviewTest` injects two touchscreen pointers into the open Stack and a notebook with 1, 20 or 100 synthetic pages. It checks the page ID after scrolling and tapping, the held thumbnail’s bounds and checked state, and transition frames for both entry paths. It also checks Back, rotation, filters, parallel movement, pinch-out, reversal and cancellation. The accessibility test activates the custom action with reduced motion. The resize test changes the available width during a pinch and after scrolling. Both run without modifying system settings. The archive revision and mock request count must stay unchanged.
+
 In `make android-test`, `CameraTest#torch` opens the scanner from Notebooks and uses a simulated rear light with the virtual camera. It checks both button states, rotation, backgrounding, review and exit. With a second camera it also checks switching lenses and capturing another spread. `ScanTorchTest` covers repeated taps, disconnection, delayed results, failed commands and external switch-off. Verifying the LED and exposure on paper requires a phone.
 
 In `make android-test`, `ScannerTest` checks that white and cream labels on dark blue and charcoal covers retain their colors. It also checks bright covers, dim paper with a reflection and shadowed pages with a bright edge in four orientations. These synthetic tests exercise image processing only. They cannot measure exposure on a phone.

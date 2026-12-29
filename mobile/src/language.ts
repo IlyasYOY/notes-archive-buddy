@@ -26,6 +26,8 @@ export function effortLabel(code: string) {
 }
 
 const english = {
+  'Обзор листов': 'Page overview',
+  'Вернуться к листу': 'Return to page',
   Нет: 'None',
   Низкий: 'Low',
   Средний: 'Medium',

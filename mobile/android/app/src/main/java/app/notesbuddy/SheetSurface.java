@@ -2,6 +2,7 @@ package app.notesbuddy;
 
 import android.animation.*;
 import android.graphics.*;
+import android.os.Build;
 import android.view.*;
 import android.widget.FrameLayout;
 import androidx.core.graphics.PathParser;
@@ -102,7 +103,8 @@ final class SheetSurface extends FrameLayout {
     SELECT = 32,
     ZOOM = 64,
     TOGGLE = 128,
-    ASSIGN = 256;
+    ASSIGN = 256,
+    OVERVIEW = 512;
   private static final int IDLE = 0,
     PENDING = 1,
     HORIZ = 2,
@@ -130,6 +132,9 @@ final class SheetSurface extends FrameLayout {
     panY,
     ratio;
   private boolean crossed;
+  private float span, centerX, centerY, travel, velocity;
+  private long sampleTime;
+  private SheetTable spreading;
   private String identity = "";
   private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final float density;
@@ -366,6 +371,28 @@ final class SheetSurface extends FrameLayout {
     );
   }
 
+  String faceKey(int index) {
+    return index < faces.length && index < getChildCount() && ready(index) ? faces[index] : null;
+  }
+
+  // Same scale, edge alignment and tilt as drawStack at rest. Keep the
+  // actual decoded deck face moving until its thumbnail is in place.
+  float drawToCell(Canvas c, int index, float dx, float dy, float w, float h, float progress) {
+    View front = getChildAt(0),
+      face = getChildAt(index);
+    float fw = face.getWidth(),
+      fh = face.getHeight();
+    if (fw <= 0 || fh <= 0) return 1;
+    float fit = Math.min(1, Math.min(front.getWidth() / fw, front.getHeight() / fh));
+    float y = (fit * fh - front.getHeight()) * .5f - index * 11 * density;
+    float angle = index == 0 ? 0 : index == 1 ? -1.6f : 2;
+    float scale = (1 - index * .01f) * fit;
+    float target = Math.min((w - 2 * density) / fw, (h - 2 * density) / fh);
+    float current = scale + (target - scale) * progress;
+    drawFace(c, index, dx * progress, y + (dy - y) * progress, current, angle * (1 - progress));
+    return target > 0 ? current / target : 1;
+  }
+
   private boolean ready(int index) {
     return (loadedMask & (1 << index)) != 0;
   }
@@ -400,7 +427,65 @@ final class SheetSurface extends FrameLayout {
     motion = null;
   }
 
+  private void beginPinch(MotionEvent e) {
+    boolean eligible =
+      mode == PENDING &&
+      has(OVERVIEW) &&
+      e.getPointerCount() == 2 &&
+      steps == 0 &&
+      motion == null &&
+      awaiting == null;
+    release(0, 0);
+    mode = MULTI;
+    if (!eligible) return;
+    span = distance(e);
+    if (span < 6 * slop) span = 0;
+    centerX = (e.getX(0) + e.getX(1)) / 2;
+    centerY = (e.getY(0) + e.getY(1)) / 2;
+    sampleTime = e.getEventTime();
+    travel = velocity = 0;
+  }
+
+  private float distance(MotionEvent e) {
+    return (float) Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1));
+  }
+
+  private void trackPinch(MotionEvent e) {
+    if (span == 0 || e.getPointerCount() != 2) return;
+    float delta = span - distance(e);
+    if (spreading == null) {
+      double drift = Math.hypot((e.getX(0) + e.getX(1)) / 2 - centerX, (e.getY(0) + e.getY(1)) / 2 - centerY);
+      // Once the fingers spread apart or pan together this sequence is consumed.
+      if (delta < -slop || drift > Math.max(2 * slop, delta)) span = 0;
+      if (span == 0 || delta < Math.max(slop * 1.5f, span * .05f)) return;
+      ViewParent parent = getParent();
+      while (parent != null && !(parent instanceof SheetTable)) parent = parent.getParent();
+      if (!(parent instanceof SheetTable table) || !table.begin()) return;
+      spreading = table;
+      emit("spread");
+    }
+    float next = Math.max(0, Math.min(1, delta / (.55f * span)));
+    long elapsed = e.getEventTime() - sampleTime;
+    if (elapsed > 0) velocity = .55f * velocity + (.45f * (next - travel) * 1000) / elapsed;
+    sampleTime = e.getEventTime();
+    travel = next;
+    spreading.drag(next);
+  }
+
+  private void finishPinch(boolean release, long time) {
+    span = 0;
+    if (spreading == null) return;
+    spreading = null;
+    float projected = travel + (time - sampleTime < 90 ? limit(velocity * .075f, .18f) : 0);
+    emit(release && travel >= .3f && projected >= .47f ? "commitSpread" : "cancelSpread");
+  }
+
+  void cancelPinch() {
+    finishPinch(false, 0);
+  }
+
   private void cancelTouch() {
+    cancelPinch();
     removeCallbacks(hold);
     if (tracker != null) tracker.recycle();
     tracker = null;
@@ -559,10 +644,18 @@ final class SheetSurface extends FrameLayout {
         );
         break;
       case MotionEvent.ACTION_POINTER_DOWN:
-        release(0, 0);
-        mode = MULTI;
+        beginPinch(e);
+        break;
+      case MotionEvent.ACTION_POINTER_UP:
+        if (mode == MULTI) {
+          trackPinch(e);
+          boolean canceled = Build.VERSION.SDK_INT >= 33 && (e.getFlags() & MotionEvent.FLAG_CANCELED) != 0;
+          finishPinch(!canceled, e.getEventTime());
+          mode = CONSUMED;
+        }
         break;
       case MotionEvent.ACTION_MOVE:
+        if (mode == MULTI) trackPinch(e);
         if (mode == PENDING && Math.hypot(dx, dy) >= slop) {
           removeCallbacks(hold);
           mode = Math.abs(dx) > Math.abs(dy) * 1.2f ? HORIZ : VERT;
