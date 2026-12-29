@@ -276,11 +276,14 @@ function WifiMark({ wifi }: { wifi: Wifi }) {
   );
 }
 
-export function WifiBadge({ wifi }: { wifi: Wifi }) {
+export function WifiBadge({ wifi, inert }: { wifi: Wifi; inert?: boolean }) {
   const { unlinking, phase, paired } = wifi.state;
   return (
     <Pressable
       testID="wifi-badge"
+      accessible={!inert}
+      focusable={!inert}
+      disabled={inert}
       accessibilityRole="button"
       accessibilityLabel="Синхронизация"
       accessibilityValue={{

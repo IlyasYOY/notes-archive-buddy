@@ -74,6 +74,7 @@ export function Btn({
   quiet = false,
   danger = false,
   disabled = false,
+  inert = false,
   active = false,
   wide = false,
   testID,
@@ -84,6 +85,7 @@ export function Btn({
   quiet?: boolean;
   danger?: boolean;
   disabled?: boolean;
+  inert?: boolean;
   active?: boolean;
   wide?: boolean;
   testID?: string;
@@ -93,7 +95,9 @@ export function Btn({
       accessibilityRole="button"
       accessibilityLabel={label}
       testID={testID}
-      disabled={disabled}
+      accessible={!inert}
+      focusable={!inert}
+      disabled={disabled || inert}
       onPress={on}
       style={({ pressed }) => [
         s.button,

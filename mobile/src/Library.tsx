@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { WifiBadge, Wifi } from './Wifi';
 import { Carousel } from './Carousel';
 import type { Filter, Previews } from './shelf';
@@ -44,12 +44,17 @@ export function Landing(props: Collection & Commands) {
   const { origin, index, wifi, settings, review, shelf, previews, bookOpen, organize, create, scan } = props;
   const home = origin === 'shelf';
   const [opening, setOpening] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!opening) return;
+    // Back can interrupt a decode. Never reuse the previous visit's deadline.
+    if (home) {
+      setOpening(false);
+      return;
+    }
     // A missing or unreadable image must never block navigation.
     const fallback = setTimeout(() => setOpening(false), 900);
     return () => clearTimeout(fallback);
-  }, [opening]);
+  }, [opening, home]);
   if (!home && origin !== 'stack' && origin !== 'recent') return <CollectionScreen {...props} />;
 
   // Keep the measured covers for Back. On entry, reveal the whole screen
@@ -62,15 +67,16 @@ export function Landing(props: Collection & Commands) {
         importantForAccessibility={home ? 'auto' : 'no-hide-descendants'}
       >
         <Header title="Тетради">
-          <WifiBadge wifi={wifi} />
-          <IconButton name="settings" label="Настройки" on={settings} />
+          <WifiBadge wifi={wifi} inert={!home} />
+          <IconButton name="settings" label="Настройки" on={settings} inert={!home} />
         </Header>
         {index.conflicts.length > 0 && (
-          <Btn label={'Проверить изменения · ' + index.conflicts.length} on={review} />
+          <Btn label={'Проверить изменения · ' + index.conflicts.length} on={review} inert={!home} />
         )}
         <Carousel
           index={index}
           shelf={shelf}
+          active={home}
           previews={previews}
           open={(id) => {
             if (id === 'stack' || id === 'recent') setOpening(true);
@@ -80,7 +86,7 @@ export function Landing(props: Collection & Commands) {
           create={create}
         />
         <View style={{ alignItems: 'center', paddingTop: 6, paddingBottom: 16 }}>
-          <IconButton name="camera" id="nav-scan" label="Скан" floating primary on={scan} />
+          <IconButton name="camera" id="nav-scan" label="Скан" floating primary on={scan} inert={!home} />
         </View>
       </View>
       {!home && (

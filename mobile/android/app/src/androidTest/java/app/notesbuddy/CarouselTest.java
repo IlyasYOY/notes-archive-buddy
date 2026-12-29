@@ -97,7 +97,21 @@ public class CarouselTest extends Sandbox {
     int x = b.centerX(),
       y = b.centerY(),
       d = b.width() / 5;
-    swipe(x + d, y, x - d, y, 70);
+    // Press the departing cover during the snap and release after focus moves.
+    long down = SystemClock.uptimeMillis();
+    touch(down, MotionEvent.ACTION_DOWN, x + d, y);
+    SystemClock.sleep(22);
+    touch(down, MotionEvent.ACTION_MOVE, x, y);
+    SystemClock.sleep(22);
+    touch(down, MotionEvent.ACTION_MOVE, x - d, y);
+    SystemClock.sleep(22);
+    touch(down, MotionEvent.ACTION_UP, x - d, y);
+    down = SystemClock.uptimeMillis();
+    int edge = b.left + b.width() / 10;
+    touch(down, MotionEvent.ACTION_DOWN, edge, y);
+    SystemClock.sleep(400);
+    touch(down, MotionEvent.ACTION_UP, edge, y);
+    SystemClock.sleep(200);
     find("card-b-2");
     checkEdge(b, 1, 0xff335d53, true);
     find("card-b-2");
@@ -121,6 +135,27 @@ public class CarouselTest extends Sandbox {
     instr.runOnMainSync(() -> result.set(root.findViewWithTag(id)));
     assertNotNull(id, result.get());
     return result.get();
+  }
+
+  @Test
+  public void interruptedOpen() throws Exception {
+    archive(1, 0, false, true);
+    // An undecodable fixture keeps the screen waiting until its fallback.
+    try (var out = new java.io.FileOutputStream(store.file(images.get(0)))) {
+      out.write(0);
+    }
+    open(true);
+    Point p = find("card-stack").getVisibleCenter();
+    phone.click(p.x, p.y);
+    SystemClock.sleep(400);
+    phone.pressBack();
+    SystemClock.sleep(120);
+    phone.click(p.x, p.y);
+    SystemClock.sleep(550);
+    assertFalse("first visit revealed the second deck", phone.hasObject(By.res("deck-top")));
+    find("deck-top");
+    back();
+    find("card-stack");
   }
 
   @Test
@@ -163,11 +198,17 @@ public class CarouselTest extends Sandbox {
         assertTrue(find("deck-top").getContentDescription().startsWith("Лист 1,"));
         assertTrue("no visible frame for " + id, sawDeck.get());
         assertFalse(phone.hasObject(By.res("nav-scan")));
+        assertFalse(cover.isFocusable());
+        assertFalse(card(root, "nav-scan").isFocusable());
+        assertFalse(card(root, "action-settings").isFocusable());
+        assertFalse(card(root, "wifi-badge").isFocusable());
         if (id.equals("card-stack")) back();
         else tap("action-back");
         find(id);
         assertSame(cover, card(root, id));
+        assertTrue(cover.isFocusable());
         flip(id.equals("card-stack") ? -1 : 1);
+        assertFalse(cover.isFocusable());
       }
       find("card-stack");
       assertSame("swiping remounted the stack", stack, card(root, "card-stack"));

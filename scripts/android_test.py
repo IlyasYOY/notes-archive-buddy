@@ -19,6 +19,7 @@ GROUPS = (
     "StackTest#previewPixels",
     "StackTest#responseOnShelf",
     "CarouselTest#neighbours",
+    "CarouselTest#interruptedOpen",
     "CarouselTest#wideCollections",
     "CarouselTest#paperReturn",
     "CarouselTest#paperLayers",

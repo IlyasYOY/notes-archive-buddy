@@ -181,6 +181,7 @@ export function Cover({ index, id, width }: { index: Library; id: string; width:
 type Props = {
   index: Library;
   shelf: Shelf;
+  active: boolean;
   previews: Previews;
   open: (id: string) => void;
   organize: () => void;
@@ -233,6 +234,7 @@ function Slide({
 function Track({
   index,
   shelf,
+  active,
   previews,
   open,
   organize,
@@ -247,8 +249,12 @@ function Track({
   const center = -pos * stride;
   const [offset] = useState(() => new Animated.Value(center));
   const busy = useRef(false);
-  const live = useRef(keys);
-  live.current = keys;
+  const live = useRef({ keys, id: current, active });
+  live.current = { keys, id: current, active };
+  // A press can start on a departing cover and finish after the snap.
+  function canPress(id: string) {
+    return !busy.current && live.current.active && live.current.id === id;
+  }
   useLayoutEffect(() => {
     // Also follow insertions, removals and programmatic focus changes.
     offset.setValue(center);
@@ -266,7 +272,7 @@ function Track({
       useNativeDriver: true,
     }).start(({ finished }) => {
       if (!finished) return;
-      if (change && live.current.includes(next)) show(next);
+      if (change && live.current.keys.includes(next)) show(next);
       else {
         offset.setValue(center);
         busy.current = false;
@@ -298,25 +304,29 @@ function Track({
       {[-2, -1, 0, 1, 2].map((i) => {
         const id = keys[pos + i];
         if (!id) return null;
+        const enabled = active && i === 0;
         const add = id === FIRST || id === LAST;
         const collection = id === STACK || id === RECENT ? id : null;
         const system = collection && systemCovers[collection];
         const scan = collection ? index.page(previews[collection]) : null;
         const title = add ? 'Создать тетрадь' : (system?.name ?? index.book(id).name);
         return (
-          <Slide key={id} offset={offset} index={pos + i} stride={stride} active={i === 0}>
+          <Slide key={id} offset={offset} index={pos + i} stride={stride} active={enabled}>
             <Pressable
               testID={i === 0 ? 'card-' + id : undefined}
+              accessible={enabled}
+              focusable={enabled}
+              disabled={!enabled}
               accessibilityLabel={title}
               accessibilityRole="button"
               onPress={() => {
-                if (!busy.current) add ? create() : open(id);
+                if (canPress(id)) add ? create() : open(id);
               }}
               onLongPress={
                 add || system
                   ? undefined
                   : () => {
-                      if (!busy.current) organize();
+                      if (canPress(id)) organize();
                     }
               }
               style={({ pressed }) => ({ alignItems: 'center', opacity: pressed ? 0.86 : 1 })}
