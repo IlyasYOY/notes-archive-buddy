@@ -12,6 +12,7 @@ test('acknowledgments distinguish a blank sheet, no text, invalid output, refusa
     ['FORMAT', { output: true }],
     ['EMPTY', { output: [] }],
     ['EMPTY', { output: output('NAB|?|page\n') }],
+    ['EMPTY', { output: output('NAB|?|page\n\u00a0\u202f\ufeff\u2028 \u2029') }],
   ] as const) {
     assert.throws(
       () => parse(data),

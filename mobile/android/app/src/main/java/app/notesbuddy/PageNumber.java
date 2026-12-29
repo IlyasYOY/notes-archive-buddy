@@ -20,6 +20,11 @@ final class PageNumber {
     "Если это обложка, номер отсутствует, зачёркнут, неясен или есть несколько кандидатов, " +
     "выбери none во всех ответах. Не угадывай. Читай слева направо, сохрани начальные нули.";
 
+  // Match String.trim() in archive.ts, including non-breaking spaces and the BOM.
+  private static boolean space(char c) {
+    return Character.isSpaceChar(c) || (c >= '\t' && c <= '\r') || c == '\ufeff';
+  }
+
   // A metered lookup needs a completed page. OCR parsing and persistence
   // stay in Session, including partial results, refusals and legacy headers.
   static boolean isPage(String body) {
@@ -41,10 +46,14 @@ final class PageNumber {
           }
         }
       }
-      String raw = text.toString().trim();
-      int end = raw.indexOf('\n');
-      if (end < 0) return false;
-      return raw.substring(0, end).trim().matches("NAB[|]([?]|[0-9]{1,6})[|]page");
+      int start = 0,
+        limit = text.length();
+      while (start < limit && space(text.charAt(start))) start++;
+      while (limit > start && space(text.charAt(limit - 1))) limit--;
+      int end = text.indexOf("\n", start);
+      return (
+        end >= 0 && end < limit && text.substring(start, end).matches("NAB[|]([?]|[0-9]{1,6})[|]page\\r?")
+      );
     } catch (JSONException | IOException | IllegalStateException malformed) {
       return false;
     }

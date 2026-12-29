@@ -104,6 +104,12 @@ final class Vault {
     }
   }
 
+  // PageNumber checks nesting depth before the first recursive JSON parse.
+  static Reply readDecision(Response r) throws IOException {
+    if (!r.isSuccessful() || r.body() == null || r.body().source().request(32001)) throw new IOException();
+    return new Reply(r.code(), r.body().string());
+  }
+
   static Reply read(Response r) throws IOException {
     if (!r.isSuccessful()) throw RecognitionIssue.from(r);
     if (r.body() == null) throw new RecognitionIssue(Kind.EMPTY, r.code());
@@ -185,10 +191,7 @@ final class Vault {
     var call = HTTP.newCall(request);
     if (decision) call.timeout().timeout(10, TimeUnit.SECONDS);
     try (Response r = call.execute()) {
-      if (
-        decision && (!r.isSuccessful() || r.body() == null || r.body().source().request(32001))
-      ) throw new IOException();
-      return read(r);
+      return decision ? readDecision(r) : read(r);
     } catch (IOException e) {
       throw new RecognitionIssue(
         !sent.get() ? Kind.CONNECT : e instanceof InterruptedIOException ? Kind.TIMEOUT : Kind.UNCONFIRMED

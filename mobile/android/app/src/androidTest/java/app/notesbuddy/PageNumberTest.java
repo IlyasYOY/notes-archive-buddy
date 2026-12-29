@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
+import okhttp3.*;
 import org.json.*;
 import org.junit.*;
 import org.junit.runner.RunWith;
@@ -61,6 +62,23 @@ public class PageNumberTest extends Sandbox {
     for (String n : List.of("1", "007", "123456")) assertEquals(n, PageNumber.parse(response(n).toString()));
     assertNull(PageNumber.parse(response("").toString()));
     assertNull(PageNumber.parse("bad"));
+    String nested =
+      "{\"answers\":" +
+      String.join("", Collections.nCopies(10000, "[")) +
+      "0" +
+      String.join("", Collections.nCopies(10000, "]")) +
+      "}";
+    try (
+      var reply = new Response.Builder()
+        .request(new Request.Builder().url("https://example.invalid/").build())
+        .code(200)
+        .protocol(Protocol.HTTP_1_1)
+        .message("OK")
+        .body(ResponseBody.create(MediaType.get("application/json"), nested))
+        .build()
+    ) {
+      assertNull(PageNumber.parse(Vault.readDecision(reply).body));
+    }
     assertNull(PageNumber.parse(response("42").toString().replace("\"model\"", "\"model\":null,\"model\"")));
     assertNull(PageNumber.parse(response("42").toString().replace("\"choice\":", "choice:")));
     assertNull(PageNumber.parse(response("42") + " {}"));
@@ -98,6 +116,11 @@ public class PageNumberTest extends Sandbox {
       assertTrue(rules.contains(phrase));
     String ocr = QueueTest.answer("Text");
     assertTrue(PageNumber.isPage(ocr.replace("42", "?")));
+    assertTrue(PageNumber.isPage(ocr.replace("## Text", "<empty>")));
+    assertTrue(PageNumber.isPage(ocr.replace("page\\n", "page\\r\\n")));
+    assertFalse(PageNumber.isPage(ocr.replace("page\\n", "page \\n")));
+    for (String spaces : List.of("\u00a0", "\u202f", "\ufeff", "\u2028 \u2029"))
+      assertFalse(PageNumber.isPage(ocr.replace("## Text", spaces)));
     assertFalse(PageNumber.isPage(ocr.replace("|page", "|cover")));
     assertFalse(PageNumber.isPage(ocr.replace("completed", "incomplete")));
     assertFalse(PageNumber.isPage(ocr.replace("output_text", "refusal")));
