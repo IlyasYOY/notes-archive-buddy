@@ -38,6 +38,79 @@ public class ScannerTest {
   }
 
   @Test
+  public void preserveInkOnLightLabelsAgainstDarkCovers() {
+    for (Scalar color : new Scalar[] { new Scalar(107, 61, 23), Scalar.all(28) }) {
+      for (Scalar label : new Scalar[] { new Scalar(210, 231, 237), Scalar.all(255) }) {
+        try (Vision.Pool p = new Vision.Pool()) {
+          Mat cover = p.keep(new Mat(640, 480, CvType.CV_8UC3, color));
+          Imgproc.rectangle(cover, new Point(95, 165), new Point(385, 310), label, -1);
+          Imgproc.putText(
+            cover,
+            "Notes",
+            new Point(113, 245),
+            Imgproc.FONT_HERSHEY_SIMPLEX,
+            1,
+            new Scalar(60, 74, 81),
+            2
+          );
+          Imgproc.circle(cover, new Point(320, 230), 40, new Scalar(190, 139, 86), 3);
+          Mat expected = p.keep(cover.clone());
+          assertEquals(0, Core.norm(expected, Vision.enhance(cover, p), Core.NORM_INF), 0);
+        }
+      }
+    }
+  }
+
+  @Test
+  public void litEdgeOfShadowedPaperIsNotALabel() {
+    try (Vision.Pool p = new Vision.Pool()) {
+      for (boolean gradual : new boolean[] { false, true }) {
+        Mat paper = p.keep(new Mat(640, 480, CvType.CV_8UC3, Scalar.all(50)));
+        for (int x = 280; x < 480; x++) {
+          double value = gradual ? 50 + .9 * (x - 280) : (x < 360 ? 50 : 230);
+          Imgproc.line(paper, new Point(x, 0), new Point(x, 639), Scalar.all(value));
+        }
+        for (int k = 0; k < 4; k++) {
+          Mat page = Vision.turn(paper, k, p);
+          Mat scan = Vision.enhance(page, p);
+          assertTrue(Core.mean(scan).val[0] > Core.mean(page).val[0] + 20);
+        }
+      }
+    }
+  }
+
+  @Test
+  public void brightCoversKeepTheLightPageFilter() {
+    try (Vision.Pool p = new Vision.Pool()) {
+      for (Scalar color : new Scalar[] { new Scalar(232, 155, 66), new Scalar(185, 230, 240) }) {
+        Mat cover = p.keep(new Mat(640, 480, CvType.CV_8UC3, color));
+        Imgproc.rectangle(cover, new Point(95, 165), new Point(385, 310), Scalar.all(255), -1);
+        Imgproc.line(cover, new Point(115, 222), new Point(365, 222), Scalar.all(80), 4);
+        Mat scan = Vision.enhance(cover, p);
+        // Far from the label, the existing correction uses the local background luma.
+        double gray = .114 * color.val[0] + .587 * color.val[1] + .299 * color.val[2];
+        assertEquals(1.13 * color.val[1] - .65 * gray + 141, scan.get(480, 240)[1], 1);
+        assertTrue(scan.get(222, 240)[1] < 100);
+      }
+    }
+  }
+
+  @Test
+  public void keepPaperCorrectionInLightAndShade() {
+    try (Vision.Pool p = new Vision.Pool()) {
+      for (int level : new int[] { 65, 210 }) {
+        Mat paper = p.keep(new Mat(640, 480, CvType.CV_8UC3, Scalar.all(level)));
+        Imgproc.line(paper, new Point(60, 250), new Point(420, 250), Scalar.all(20), 5);
+        // A small reflection on a dim page should not disable correction.
+        Imgproc.circle(paper, new Point(125, 80), 8, Scalar.all(245), -1);
+        Mat scan = Vision.enhance(paper, p);
+        assertEquals(level == 65 ? 160 : 242, scan.get(450, 240)[0], 2);
+        assertTrue(scan.get(250, 240)[0] < 60);
+      }
+    }
+  }
+
+  @Test
   public void steadyHandInLightAndShade() {
     for (int light : new int[] { 220, 38 }) {
       ScanGate gate = new ScanGate();

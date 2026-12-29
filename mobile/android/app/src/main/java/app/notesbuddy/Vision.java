@@ -592,6 +592,30 @@ final class Vision {
     );
   }
 
+  // Cover assignment happens later. On the smoothed 48x64 lighting map,
+  // look for a light label surrounded by a predominantly dark surface.
+  // A lit edge of a page in shadow and small reflections don't qualify.
+  private static boolean lightLabelOnDarkSurface(Mat base, Pool p) {
+    Mat mask = p.mat();
+    Core.compare(base, Scalar.all(100), mask, Core.CMP_LT);
+    if (Core.countNonZero(mask) * 3 < base.total() * 2) return false;
+    Core.compare(base, Scalar.all(175), mask, Core.CMP_GE);
+    Mat stats = p.mat();
+    int count = connectedComponentsWithStats(mask, p.mat(), stats, p.mat());
+    int[] region = new int[CC_STAT_MAX];
+    for (int i = 1; i < count; i++) {
+      stats.get(i, 0, region);
+      if (
+        region[CC_STAT_AREA] >= base.total() * .02 &&
+        region[CC_STAT_LEFT] > 0 &&
+        region[CC_STAT_TOP] > 0 &&
+        region[CC_STAT_LEFT] + region[CC_STAT_WIDTH] < base.cols() &&
+        region[CC_STAT_TOP] + region[CC_STAT_HEIGHT] < base.rows()
+      ) return true;
+    }
+    return false;
+  }
+
   static Mat enhance(Mat sheet, Pool p) {
     Mat gray = p.mat(),
       base = p.mat(),
@@ -603,7 +627,7 @@ final class Vision {
     double light = Core.mean(base).val[0];
     if (light < 115) {
       // Limit amplification and leave nearly uniform or black surfaces alone.
-      if (light < 12 || deviation(gray, p) < 3) return sheet;
+      if (light < 12 || lightLabelOnDarkSurface(base, p) || deviation(gray, p) < 3) return sheet;
       sheet.convertTo(out, -1, Math.min(6, 160 / light));
       return out;
     }

@@ -35,6 +35,8 @@ For steady light, tap the lightning bolt at the top left before showing the page
 9. In a notebook, tap the pencil and choose a page as its cover. That page stays hidden from the list until you replace or remove the cover. You can also do this while viewing the page.
 10. Swipe left to move a page to Trash. Confirm the trash icon in the notebook editor to remove the entire notebook, including its cover and pages. Open Trash in Settings to restore items. A page deleted separately keeps its own status. Restoring it before the notebook returns it to the Stack. Manual cleanup requires confirmation. The original 30-day retention period applies until first pairing. Pairing makes cleanup manual for all Trash entries, even older ones. This persists after unpairing. A shared original stays while the other page needs it.
 
+For new captures and imports, the scanner keeps the original colors after straightening when it detects a light label inside a mostly dark surface. This helps preserve faint writing on notebook covers. A small label or one touching the edge may go undetected. Choosing a cover later leaves the saved scan and original unchanged.
+
 ## Recognition and backups
 
 Capture and import run locally. Once paired, new entries sync automatically to the Mac over Wi-Fi. To request recognition, enter your key in Settings. Choose the model and reasoning level from the drop-down lists. Luna supports the **None** reasoning level. Switching to another model with **None** selected sets the level to **Medium**. The defaults are Luna, Medium and Fast off.
