@@ -1,65 +1,65 @@
-# Notes Archive Buddy для Android
+# Notes Archive Buddy for Android
 
-Самостоятельная версия для телефона. Съёмка, поворот скана, просмотр, сортировка и восстановление копии работают без интернета. Доступ к Mac не требуется. Интерфейс рассчитан на внешний экран сложенного телефона.
+A standalone phone app. Capture, rotation, browsing, sorting and restoring backups work offline without a Mac. The interface targets the outer screen of a folded phone.
 
-## Установка
+## Installation
 
-Для Android 10 и новее на arm64 скачай [NotesArchiveBuddy.apk](https://github.com/IlyasYOY/notes-archive-buddy/releases/latest/download/NotesArchiveBuddy.apk). В [последнем выпуске Android](https://github.com/IlyasYOY/notes-archive-buddy/releases/latest) рядом с APK лежат `SHA256SUMS` и `certificate.txt`. Открой APK в файловом менеджере. Если Android запросит разрешение на установку, ограничь его этим источником.
+For arm64 devices running Android 10 or later, download [NotesArchiveBuddy.apk](https://github.com/IlyasYOY/notes-archive-buddy/releases/latest/download/NotesArchiveBuddy.apk). The [latest Android release](https://github.com/IlyasYOY/notes-archive-buddy/releases/latest) includes `SHA256SUMS` and `certificate.txt` alongside the APK. Open the APK in a file manager. If Android asks for installation permission, grant it only to that source.
 
-Чтобы проверить загрузку на Mac, сохрани APK и `SHA256SUMS` из одного выпуска в общую папку. В этой папке выполни `shasum -a 256 -c SHA256SUMS`. Если установлен Android SDK, проверь подпись через `apksigner verify --print-certs NotesArchiveBuddy.apk`. Отпечаток сертификата SHA-256 должен совпасть с `900882a94ced2cecc4457fddafae2baf739e3f31cf3af70f52c8f286e42ebd0c`.
+To verify the download on Mac, save the APK and `SHA256SUMS` from the same release in one directory. Run `shasum -a 256 -c SHA256SUMS` there. If you have the Android SDK, check the signature with `apksigner verify --print-certs NotesArchiveBuddy.apk`. The SHA-256 certificate fingerprint must match `900882a94ced2cecc4457fddafae2baf739e3f31cf3af70f52c8f286e42ebd0c`.
 
-Выпуск использует пакет `app.notesbuddy`. Локальная сборка `app.notesbuddy.preview` имеет отдельный архив и отладочную подпись. Установка выпуска рядом с preview не переносит данные. Удаление приложения может удалить его архив. Перед обновлением экспортируй резервную копию.
+The release package is `app.notesbuddy`. The local `app.notesbuddy.preview` build uses a separate archive and a debug signature. Installing the release alongside the preview does not transfer data. Uninstalling an app may delete its archive. Export a backup before updating.
 
-## Тетради
+## Notebooks
 
-- Листай карточки по горизонтали. Нажатие открывает тетрадь. Для создания проведи вправо от первой обложки или влево от последней и нажми на карточку с плюсом. В пустой библиотеке сразу видна одна такая карточка.
-- При запуске видна первая карточка. В начале карусели стоит «Стопка», за ней избранные тетради и остальные личные тетради. Завершают ряд «Последние сканы». Стрелка и системный жест «Назад» возвращают из подборки или тетради к её карточке.
-- В «Стопке» собраны все листы без тетради, включая распознанные. Если таких листов нет, карточка скрыта. Вернуть лист сюда можно через «Перенести», даже когда карточка скрыта.
-- В карусели «Стопка» и «Последние сканы» выглядят как один лист, пара листов или стопка из трёх, если сканов три и больше. Фильтр не меняет толщину стопки. Верхний скан — тот, который откроется по нажатию. Обе подборки запоминают позицию отдельно для каждого фильтра во время работы приложения.
-- Фильтры видны только при наличии и завершённых, и незавершённых листов. Если перенести или удалить последнее совпадение, сразу откроются все оставшиеся листы. Ответы распознавания меняют значки на листах. Состав отфильтрованной стопки обновится при смене фильтра или новом входе из карусели.
-- Удерживай обложку личной тетради, чтобы открыть сетку. Звезда добавляет тетрадь в конец избранных или возвращает в конец обычных. Перетаскивай обложки внутри группы. После выхода останешься на той же тетради. Порядок и звёзды хранятся на этом устройстве отдельно от архива.
-- Подборка «Последние сканы» появляется после личных тетрадей, когда есть хотя бы один доступный лист. В ней собраны листы из стопки и тетрадей, начиная с новых. Обложки и корзина исключены. При переносе лист остаётся здесь. Поворот, распознавание и удаление действуют на тот же лист.
+- Swipe horizontally through the cards. Tap a notebook to open it. To create one, swipe right from the first cover or left from the last and tap the plus card. An empty library shows a single plus card.
+- The app starts on the first card. The carousel begins with the Stack, followed by favorites and other personal notebooks. Recent Scans comes last. Both the arrow and the system Back gesture return you from a collection or notebook to its card.
+- The Stack holds all pages without a notebook, including recognized pages. Its card disappears when empty. Use **Move** to return a page to the Stack even when the card is hidden.
+- The Stack and Recent Scans show one sheet, two sheets or a stack of three for three or more scans. Filters leave the thickness unchanged. Tapping opens the scan on top. Both collections remember their position separately for each filter during the current session.
+- Filters appear only when both complete and incomplete pages exist. Moving or deleting the last match immediately shows all remaining pages. Recognition responses update page badges. The filtered set refreshes when you change filters or reopen the collection from the carousel.
+- Press and hold a personal notebook cover to open the grid. Tap the star to move the notebook to the end of the favorites or back to the end of the regular group. Drag covers within each group. Leaving the grid keeps you on the same notebook. Order and favorites stay on this device outside the archive.
+- Recent Scans appears after personal notebooks when at least one page is available. It includes pages from the Stack and notebooks, newest first, excluding covers and Trash. Moving a page keeps it here. Rotation, recognition and deletion affect the same page.
 
-## Съёмка и разбор листов
+## Capturing and organizing pages
 
-1. Нажми круглую кнопку камеры внизу карусели, разреши съёмку и покажи лист или разворот. Подойдут обе ориентации телефона. Для одной страницы достаточно трёх внешних краёв и сгиба. Значки подсказывают, где не виден край, хватает ли света и резкости. При краткой потере контура полоска удержания замирает. Если сканер теряет лист или телефон поворачивается, удержание начинается заново.
-2. Дождись зелёной галочки и вибрации, затем перелистывай. После записи есть пауза в 1,5 секунды. Разворот с отчётливым сгибом попадёт в «Стопку» двумя листами. При сомнении сохранится целый кадр.
-3. Миниатюра слева внизу открывает все листы стопки без полного ответа, включая более ранние съёмки. Кнопка «Назад» возвращает к камере. Если в «Стопке» появились новые снимки, при закрытии камеры увидишь её обложку. Если новых листов нет, останешься на прежней обложке. Переход во время обработки ждёт записи кадра. Если сохранение не удалось, камера останется открытой.
-4. Для импорта нажми стрелку внизу по центру камеры. Выбери JPEG, PNG или HEIC до 32 МиБ. Это работает и без разрешения на съёмку. Во время выбора и проверки фото автосъёмка приостановлена. «Отмена» возвращает к камере, «Сохранить» открывает «Стопку» на добавленном листе со снятым фильтром.
-5. В стопке каждый лист сохраняет пропорции скана, в том числе после поворота. Свайп вниз убирает верхний лист под стопку, вверх возвращает нижний наверх. Листы идут по кругу внутри выбранного фильтра. Порядок в архиве сохраняется. Короткий взмах перелистывает один лист. При медленном движении проведи примерно четверть высоты листа. Чтобы отменить переход, верни палец в исходную точку до отпускания. Нажатие открывает весь лист. Кнопка «Назад» и системный жест возвращают его на место.
-6. В открытом листе проведи вверх для переключения между сканом и оригиналом. Свайп вниз из стопки открывает выбор тетради, а в тетради позволяет поменять номер страницы. Увеличивай двумя пальцами и перемещай увеличенное изображение одним. В увеличении и в сетке выбора горизонтальные свайпы отключены. В тексте работает обычная прокрутка.
-7. Удерживай лист, чтобы открыть сетку. Тапом меняй выделение. Перенеси выбранное в тетрадь, отправь на распознавание или убери в корзину. В «Стопке», тетради и «Последних сканах» зачёркнутые строки показывают все листы без полного результата, в том числе ожидающие, обрабатываемые и проблемные. Строки с галочкой показывают успешно распознанные листы. Повторное нажатие снимает фильтр.
-8. После переноса из «Стопки» останешься в ней, пока есть неразобранные листы. Перенеси последний лист или группу в тетрадь, и в карусели появится обложка выбранной тетради. Если отправишь последние листы в корзину, откроется первая доступная обложка или карточка создания.
-9. В тетради нажми карандаш и выбери обложку из её листов. Пока лист служит обложкой, он скрыт из списка. При замене или снятии обложки он снова появится там. Это можно сделать и при просмотре самого листа.
-10. Свайп влево переносит лист в корзину. Значок корзины в редакторе тетради после подтверждения убирает всю тетрадь с обложкой и листами. Открой корзину в настройках, чтобы восстановить удалённое. У ранее удалённого отдельно листа свой статус. Если сначала восстановить его, пока тетрадь в корзине, он вернётся в стопку. При ручной очистке нужно подтвердить удаление. До первого связывания действует прежний срок в 30 дней. С момента связывания вся корзина, включая старые записи, очищается только вручную. Этот режим сохраняется после разрыва пары. Общий оригинал остаётся, пока нужен второму листу.
+1. Tap the round camera button at the bottom of the carousel, allow camera access and show a page or spread. Either phone orientation works. A single page needs three outer edges and the fold. Icons indicate missing edges, lighting and sharpness. The hold bar pauses if the outline briefly disappears. Losing the page or rotating the phone resets the timer.
+2. Wait for the green checkmark and vibration before turning the page. After saving, the scanner pauses for 1.5 seconds. A spread with a clear fold goes into the Stack as two pages. When uncertain, the app keeps the whole frame.
+3. The bottom-left thumbnail opens all Stack pages without a complete response, including earlier captures. Back returns to the camera. Closing the camera shows the Stack cover if there are new captures, otherwise the previous cover. Navigation waits for a frame being processed to finish saving. If saving fails, the camera stays open.
+4. To import, tap the arrow at the bottom center of the camera. Choose a JPEG, PNG or HEIC up to 32 MiB. Import works without camera permission. Automatic capture pauses during selection and review. **Cancel** returns to the camera. **Save** opens the Stack on the new page with the filter cleared.
+5. Each page keeps its scan proportions in the stack, even after rotation. Swipe down to send the top page to the bottom or up to bring the bottom page to the top. Pages cycle within the current filter without changing archive order. A quick flick turns one page. For a slow swipe, move about a quarter of the page height. Return your finger to the starting point before lifting to cancel. Tap to open the full page. Back and the system gesture put it back in place.
+6. On an open page, swipe up to switch between scan and original. Swipe down to choose a notebook from the Stack or edit the page number inside a notebook. Pinch to zoom and pan with one finger. Horizontal swipes are disabled while zoomed in or in the selection grid. Text scrolls normally.
+7. Press and hold a page to open the grid. Tap to toggle selection. Move selected pages to a notebook, request recognition or move them to Trash. In the Stack, notebooks and Recent Scans, crossed-out lines show pages without complete results, including queued, active and problematic pages. Lines with a checkmark show successfully recognized pages. Tap again to clear the filter.
+8. Moving pages out of the Stack keeps you there while unsorted pages remain. Moving the last page or group to a notebook shows its cover in the carousel. Deleting the last pages opens the first available cover or the creation card.
+9. In a notebook, tap the pencil and choose a page as its cover. That page stays hidden from the list until you replace or remove the cover. You can also do this while viewing the page.
+10. Swipe left to move a page to Trash. Confirm the trash icon in the notebook editor to remove the entire notebook, including its cover and pages. Open Trash in Settings to restore items. A page deleted separately keeps its own status. Restoring it before the notebook returns it to the Stack. Manual cleanup requires confirmation. The original 30-day retention period applies until first pairing. Pairing makes cleanup manual for all Trash entries, even older ones. This persists after unpairing. A shared original stays while the other page needs it.
 
-## Распознавание и копии
+## Recognition and backups
 
-Съёмка и импорт обрабатываются локально. После связывания новые записи автоматически передаются на Mac по Wi-Fi. Чтобы заказать распознавание, задай свой ключ в настройках. Модель и уровень рассуждения выбираются из выпадающих списков. Вариант none доступен для Luna. При переходе с none на другую модель выбирается medium. Там же доступны Fast и общая инструкция. По умолчанию выбраны Luna и medium, Fast выключен. У каждой тетради может быть своя подсказка. Распознавание по ключу платное даже в preview. В OpenAI API уходят выбранный скан и инструкции.
+Capture and import run locally. Once paired, new entries sync automatically to the Mac over Wi-Fi. To request recognition, enter your key in Settings. Choose the model and reasoning level from the drop-down lists. Luna supports none. Switching from none to another model selects medium. The defaults are Luna, medium and Fast off. You can add general instructions in Settings and separate instructions for each notebook. Recognition incurs charges on your key even in preview builds. The OpenAI API receives the selected scan and instructions. When you explicitly request recognition for an eligible scan, Android may send a second paid request to Decisions for the page number. Opening, importing or syncing a scan never initiates either request.
 
-- Проведи лист вправо на треть ширины и отпусти. Для листа без ответа и задания это запрос, для готового или неполного ответа — чтение Markdown. До отпускания можно отменить действие, вернув палец к центру. В просмотре доступны оригинал, ручной номер и история прежних версий.
-- Круговая стрелка поворачивает скан на 90° против часовой стрелки. Текст, статус и номер сохраняются. Поворот применяется к миниатюре и обложке. Файлы скана и оригинала остаются прежними. Угол, модель и инструкция фиксируются при добавлении задания в очередь. Поворот сам по себе не вызывает распознавание.
-- Песочные часы означают ожидание, вращающийся индикатор — обработку, галочка с текстом — готовность, жёлтый знак — неполный ответ, красный треугольник — ошибку. У листа до распознавания нет значка. Нажми красный или жёлтый значок, чтобы узнать причину, прочитать доступный фрагмент и при необходимости перейти в настройки или повторить запрос. То же объяснение есть во вкладке текста.
-- «Подробнее» показывает известные сведения о попытке. «Скопировать диагностику» копирует только эти строки. В старой версии причина могла не сохраниться. Если подтверждения ответа нет, повторная отправка может быть платной.
-- «Распознать выбранные» одной командой ставит в очередь новые листы и повторяет неудачные и неполные попытки. Действие выполняется сразу. Приложение сверяет версию скана и последнюю попытку перед отправкой в очередь. Листы с полным ответом или активным заданием пропускает. Во время повтора и при ошибке можно читать прежний фрагмент. При замене результата он переходит в историю.
-- Можно продолжать съёмку, свернуть приложение или погасить экран. Остановить очередь после текущего запроса можно в уведомлении или настройках. Если уведомления запрещены, используй настройки. При потере сети продолжатся только ещё не отправленные задания, когда связь и ограничения Android позволят. После принудительной остановки приложения проверь очередь в настройках.
-- В настройках можно создать ZIP или объединить архив с копией. ZIP содержит фото и тексты без шифрования, включая историю и корзину. Храни его в безопасном месте. Ключ, задания и диагностика попыток в копию не входят. Приложение читает v1, v2 и v3, записывает v3. Перед обновлением сохрани контрольную копию в старом формате. Восстановить новый ZIP можно только в сборке с поддержкой v3.
+- Swipe a page right by a third of its width and release. For a page without a response or job, this requests recognition. For a complete or partial response, it opens the Markdown. Move your finger back to the center before releasing to cancel. The viewer also offers the original, manual numbering and previous versions.
+- The circular arrow rotates the scan 90° counterclockwise. Text, status and number stay intact. The thumbnail and cover reflect the rotation. Scan and original files remain unchanged. The queue records the angle, model and instructions when you add a job. Rotation alone never starts recognition.
+- An hourglass means waiting, a spinner means processing, a checkmark with text means ready, a yellow sign means a partial response and a red triangle means an error. Unrequested pages have no badge. Tap a red or yellow badge to see why, read any available fragment, open Settings or retry. The Text tab shows the same explanation.
+- **Details** shows known facts about the attempt. **Copy Diagnostics** copies only those lines. Older versions may have no recorded reason. Without a confirmed response, resending may incur another charge.
+- **Recognize Selected** immediately queues new pages and retries failed or partial attempts. The app checks the scan version and latest attempt before queuing. It skips pages with complete responses or active jobs. Previous fragments stay readable during retries and after errors. Replaced results move to history.
+- Keep scanning, minimize the app or turn off the screen. To stop the queue after the current request, use the notification or Settings. Use Settings if notifications are disabled. After a network interruption, only unsent jobs resume when connectivity and Android restrictions permit. After force-stopping the app, check the queue in Settings.
+- In Settings, create a ZIP or merge a backup into the archive. ZIPs contain unencrypted photos and text, including history and Trash. Store them securely. Backups exclude the key, jobs and attempt diagnostics. The app reads v1, v2 and v3 and writes v3. Keep a reference backup in the old format before updating. Restoring a new ZIP requires a build with v3 support.
 
-## Как передать диагностику
+## Sharing diagnostics
 
-Открой настройки и нажми «Экспорт логов». Выбери место в системном окне Android. Файл `Notes-Logs-….json` можно открыть перед отправкой и приложить к сообщению вручную. Сеть для сохранения не нужна. Журнал содержит версию сборки и коды событий за последние семь дней, до 1024 записей. В нём нет фото, названий тетрадей, текста листов, ключа, инструкций, путей и содержимого системного журнала. Диагностика хранится отдельно от ZIP. Если ошибка случилась до обновления, повтори действие, чтобы в журнале появилась запись.
+Open Settings, tap **Export Logs** and choose a destination in the Android system dialog. You can inspect `Notes-Logs-….json` before manually attaching it to a message. Saving works offline. The log includes the build version and up to 1024 event codes from the last seven days. It excludes photos, notebook names, page text, the key, instructions, paths and system log contents. Diagnostics stay separate from the ZIP. If an error predates the update, repeat the action to log it.
 
-## Обмен с Mac
+## Syncing with Mac
 
-На экране «Тетради» нажми стрелки слева от шестерёнки. Камера откроется прямо на экране синхронизации. Наведи её на QR-код с Mac и подтверди совпадение кода на компьютере. После подключения стрелки открывают статус и управление парой. Держи приложение открытым и телефон разблокированным. Вне общей сети архив работает локально. [Правила объединения, общая корзина и проверка связи](../docs/SYNC.md).
+On the Notebooks screen, tap the arrows to the left of the gear. The camera opens directly in the sync panel. Point it at the QR code on the Mac and confirm the matching code on the computer. Once connected, the arrows open status and pairing controls. Keep the app open and the phone unlocked. Away from the shared network, the archive works locally. [Merge rules, shared Trash and troubleshooting](../docs/SYNC.md).
 
-При включённом VPN приложение использует системный маршрут к Mac в той же подсети Wi-Fi. В настройках VPN должен быть разрешён доступ к локальной сети. [Проверка с VPN на отдельном тестовом архиве](../docs/SYNC.md#проверка-с-vpn-по-wi-fi-на-телефоне).
+With a VPN active, the app uses the system route to the Mac on the same Wi-Fi subnet. The VPN must allow local network access. [Testing with a VPN and a separate test archive](../docs/SYNC.md#testing-a-vpn-over-wi-fi-on-a-phone).
 
-Поиск и адаптация под внутренний экран отложены.
+Search and inner-screen layouts are deferred.
 
-## Локальная сборка
+## Local build
 
-Нужны JDK 17, Android SDK с платформой 36 и Build Tools 35.0.0, Node.js 22.11+ с npm, Make и uv. Экспортируй `ANDROID_HOME` и `JAVA_HOME`. Выполняй команды из корня проекта.
+You need JDK 17, Android SDK platform 36 and Build Tools 35.0.0, Node.js 22.11+ with npm, Make and uv. Export `ANDROID_HOME` and `JAVA_HOME`. Run commands from the project root.
 
 ```sh
 make android-setup
@@ -67,37 +67,49 @@ make android-check
 NAB_BUILD=26 make android-apk
 ```
 
-APK лежит в `mobile/android/app/build/outputs/apk/preview/app-preview.apk`. Автономная сборка использует встроенный JS-пакет и модель ориентации. Сервер Metro при запуске не нужен. Веса [PP-LCNet](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx) загружаются по ревизии и проверяются перед упаковкой по `models.lock.json` (Apache-2.0). В Git веса не добавляются.
+The APK is at `mobile/android/app/build/outputs/apk/preview/app-preview.apk`. The standalone build bundles JavaScript and the orientation model. Startup requires no Metro server. The build downloads [PP-LCNet](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx) weights by revision and verifies them against `models.lock.json` before packaging (Apache-2.0). Keep weights out of Git.
 
-- React Native и TypeScript отвечают за экраны, версии листов и объединение архива. `Session` применяет команды по очереди с проверкой версии архива. `Store` хранит журнал, ссылки на неизменяемые изображения и состояние запросов в SQLite. `Requests` и `RecognitionService` обрабатывают очередь отдельно от камеры и интерфейса. После перезапуска сохранённый ответ применяется один раз. Если неизвестно, дошёл ли запрос, повтор нужно заказать вручную. До связывания `Expiry` очищает корзину через WorkManager. При связывании приложение отключает эту задачу и записывает признак ручной очистки в SQLite. При старте удаляются незавершённые снимки и отменённые предпросмотры.
-- `Scanner` управляет камерой и передаёт события в React Native. `ScanGate` проверяет границы, удержание и повторы. Он сравнивает расположение штрихов на всём листе и в отдельных областях. Если на двух листах отличаются только мелкие отметки, возможен пропуск. `PageTracker` сопровождает лист при краткой потере края, а `ScanGuide` рисует контур и полоску удержания.
-- Для Android используются Java-модули CameraX, OpenCV, ONNX Runtime, Android Keystore и выбор файлов через системный интерфейс. Приложение запрашивает доступ к камере при открытии сканера. Разрешение на микрофон не требуется.
-- В резервной копии лежат `archive.json` и фотографии. Проверяются имена, размеры, контрольные суммы, версии и ссылки. Несовместимые правки одного поля можно разобрать через «Проверить изменения» на экране «Тетради». Два независимых снимка одной записи считаются разными листами.
+- React Native and TypeScript handle screens, page versions and archive merging. `Session` serializes commands and checks the archive version. `Store` keeps the log, immutable image references and request state in SQLite. `Requests` and `RecognitionService` process the queue independently of the camera and UI. After restart, a saved response applies once. If delivery is uncertain, you must request a retry manually. Before pairing, `Expiry` clears expired Trash entries via WorkManager. Pairing disables this job and records manual cleanup in SQLite. Startup removes unfinished captures and canceled previews.
+- `Scanner` controls the camera and sends events to React Native. `ScanGate` checks edges, hold time and duplicates. It compares stroke placement across the page and in individual regions. Pages differing only in small marks may be missed. `PageTracker` tracks a page through brief edge loss. `ScanGuide` draws the outline and hold bar.
+- Android uses Java modules for CameraX, OpenCV, ONNX Runtime, Android Keystore and the system file picker. Opening the scanner requests camera access. Microphone permission is unnecessary.
+- Backups include `archive.json` and photos. Checks cover names, sizes, checksums, versions and references. Resolve conflicting edits to one field through **Review Changes** on the Notebooks screen. Independent photos of the same entry count as separate pages.
 
-## Эмулятор
+## Emulator
 
-Подготовь одноразовый AVD с API 36. Пример для локального профиля на Mac. Команда теста очищает только данные отдельного пакета `app.notesbuddy.uitest` на указанном эмуляторе. Для новой виртуальной камеры создай фикстуру до запуска AVD.
+Prepare a disposable API 36 AVD. This example uses a local Mac profile. The test command clears only the dedicated `app.notesbuddy.uitest` package on the specified emulator. For a new virtual camera, create the fixture before starting the AVD.
 
-Тесты быстрых свайпов чувствительны к задержкам прорисовки. При необходимости попробуй другой графический режим эмулятора.
+Quick swipe tests are sensitive to rendering delays. Try a different emulator graphics mode if necessary.
 
 ```sh
 make android-fixture
 emulator @Phone_API_36 -port 5584 -read-only -no-snapshot -no-window -no-audio -gpu swiftshader_indirect -camera-front imagefile:"$PWD/var/camera-next.jpg" -camera-back imagefile:"$PWD/var/camera.jpg"
 ```
 
-После загрузки в другом терминале выполни `NAB_BUILD=26 NAB_SECOND_CAMERA=1 ANDROID_SERIAL=emulator-5584 make android-test`. Тесты используют виртуальную камеру, вымышленные страницы, имитацию API и отдельное хранилище. Без второй камеры убери `NAB_SECOND_CAMERA=1` и запускай эмулятор с `-camera-front none`. Тогда пропускается только сценарий двух разных разворотов. Группы запускаются отдельными процессами. Между `seedRestart` и `afterRestart` сохраняется база данных, чтобы проверить восстановление очереди. `StackTest` проверяет разбор до последнего листа, фильтры, восстановление, отказ при записи и возврат к нужной обложке после переноса. `CameraTest` проверяет автосъёмку, быстрый просмотр и ожидание сохранения перед импортом. `CarouselTest` проверяет создание с обоих краёв, избранное, порядок после перезапуска, восстановление и действия с последними сканами. Группы `DiagnosticTest`, `IssueUiTest` и `RetryTest` проверяют разбор ошибок, состояние при перезапуске, буфер обмена, выбор и число вызовов подмены API. `EdgesTest` проверяет видимость четырёх меток по краям скана, отсутствие дополнительных полей и положение кнопки ошибки. `MotionTest` проверяет круговое листание стопки, открытие листа, жесты просмотра, перенос, скрытие недоступных фильтров и изменение статуса во время жеста. `NotebookTest` и `RetentionTest` проверяют обложки, корзину и сроки хранения. `SettingsTest` проверяет настройки и экспорт логов. `RotationTest` проверяет файлы и поворот при перезапуске, пиксели изображения в очереди и импорт одного листа и разворота без разрешения на камеру, включая отмену предпросмотра. При другом поле зрения виртуальной камеры скорректируй поля в `scripts/android_assets.py`.
+After boot, run `NAB_BUILD=26 NAB_SECOND_CAMERA=1 ANDROID_SERIAL=emulator-5584 make android-test` in another terminal. Tests use a virtual camera, fictional pages, a mock API and separate storage. Without a second camera, omit `NAB_SECOND_CAMERA=1` and start the emulator with `-camera-front none`. This skips only the two-spread scenario. Groups run in separate processes. The database persists between `seedRestart` and `afterRestart` to test queue recovery.
 
-Для теста обновления есть отдельный сценарий `FlowTest#previewUpdate` с параметром `preview` со значением `seed` до обновления или `check` после установки поверх. Для проверки основного пакета добавь `-e release true`. Используй пустой одноразовый эмулятор с тестовым разворотом.
+- `StackTest` checks sorting down to the last page, filters, restoration, write failure and returning to the correct cover after moving pages.
+- `CameraTest` covers automatic capture, quick viewing and waiting for a save before importing.
+- `CarouselTest` covers creation at both ends, favorites, order after restart, restoration and actions on recent scans.
+- `DiagnosticTest`, `IssueUiTest` and `RetryTest` cover error handling, state after restart, the clipboard, selection and mock API call counts.
+- `EdgesTest` checks visibility of all four edge markers, absence of extra margins and error button placement.
+- `MotionTest` covers cycling through the stack, opening pages, viewer gestures, moving pages, hiding unavailable filters and status changes during gestures.
+- `NotebookTest` and `RetentionTest` check covers, Trash and retention periods.
+- `SettingsTest` checks settings and log export.
+- `RotationTest` checks files and rotation across restarts, queued image pixels and importing a page or spread without camera permission, including canceling the preview.
 
-### Проверить с веб-камерой Mac
+For a different virtual camera field of view, adjust margins in `scripts/android_assets.py`.
 
-Выбери номер камеры из `emulator -webcam-list`. В примере встроенная камера Mac соответствует `webcam0`. Запусти эмулятор в отдельном окне с доступом к этой камере.
+For upgrade testing, use `FlowTest#previewUpdate` with `preview` set to `seed` before upgrading or `check` after installing over the previous build. Add `-e release true` to check the main package. Use an empty disposable emulator with a test spread.
+
+### Testing with a Mac webcam
+
+Choose a camera number from `emulator -webcam-list`. Here the built-in Mac camera is `webcam0`. Start the emulator in a separate window with access to that camera.
 
 ```sh
 emulator @Phone_API_36 -port 5586 -read-only -no-snapshot -no-audio -camera-front none -camera-back webcam0
 ```
 
-В другом терминале после загрузки Android выполни следующие команды из корня проекта.
+Once Android boots, run these commands from the project root in another terminal.
 
 ```sh
 NAB_BUILD=26 make android-apk
@@ -105,8 +117,8 @@ adb -s emulator-5586 install -r mobile/android/app/build/outputs/apk/preview/app
 adb -s emulator-5586 shell am start -n app.notesbuddy.preview/app.notesbuddy.MainActivity
 ```
 
-В «Тетрадях» нажми значок камеры. Если Android или macOS запросит разрешение, предоставь доступ к камере. Данные этой одноразовой сессии исчезнут после закрытия эмулятора. Для автоматических тестов используй отдельный эмулятор с вымышленной картинкой.
+Tap the camera icon in Notebooks. Grant camera access if Android or macOS prompts you. Closing the emulator discards this disposable session. For automated tests, use a separate emulator with a fictional image.
 
-## Выпуск
+## Release
 
-Требования к подписи, версиям и проверке обновления приведены в [инструкции по выпуску](../docs/RELEASE.md).
+See the [release guide](../docs/RELEASE.md) for signing, versioning and upgrade checks.

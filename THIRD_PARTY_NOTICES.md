@@ -1,20 +1,20 @@
-# Сторонние компоненты
+# Third-party notices
 
-MIT в файле LICENSE относится к собственному коду Notes Archive Buddy. Зависимости и модель сохраняют свои лицензии.
+The MIT license in LICENSE covers code written for Notes Archive Buddy. Dependencies and the model retain their own licenses.
 
-## Модель и обработка изображений
+## Model and image processing
 
-Оба клиента используют [PP-LCNet_x1_0_doc_ori_onnx](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx) от PaddlePaddle для определения ориентации листа. В сборку попадают исходные веса из ревизии `7330ab7039123e46af2dc03154b9969aa412c61d`. Android переименовывает файл в `orientation.onnx`. Размеры и SHA-256 заданы в [models.lock.json](models.lock.json). Лицензия модели — [Apache 2.0](LICENSES/Apache-2.0.txt).
+Both clients use PaddlePaddle's [PP-LCNet_x1_0_doc_ori_onnx](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx) to detect page orientation. Builds include the original weights from revision `7330ab7039123e46af2dc03154b9969aa412c61d`. Android renames the file to `orientation.onnx`. [models.lock.json](models.lock.json) specifies sizes and SHA-256 hashes. The model uses the [Apache 2.0](LICENSES/Apache-2.0.txt) license.
 
 - [ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) — Microsoft, MIT.
-- [OpenCV](https://github.com/opencv/opencv/blob/4.x/LICENSE) — Apache 2.0. У Python-обёртки и включённых библиотек собственные уведомления.
+- [OpenCV](https://github.com/opencv/opencv/blob/4.x/LICENSE) — Apache 2.0. The Python wrapper and bundled libraries have their own notices.
 
 ## Android
 
-React и React Native распространяются по MIT. AndroidX, CameraX и ZXing используют Apache 2.0. Версии указаны в [package-lock.json](mobile/package-lock.json) и [build.gradle](mobile/android/app/build.gradle). В APK каталог `assets/licenses` содержит тексты лицензий проекта, React, React Native и Apache 2.0.
+React and React Native use MIT. AndroidX, CameraX and ZXing use Apache 2.0. See [package-lock.json](mobile/package-lock.json) and [build.gradle](mobile/android/app/build.gradle) for versions. The APK includes the project, React, React Native and Apache 2.0 license texts in `assets/licenses`.
 
 ## macOS
 
-Внутри приложения находится отдельный Python 3.13 с зависимостями из [uv.lock](uv.lock), включая NumPy, Pillow, PyYAML, OpenCV, ONNX Runtime и certifi. Файлы лицензий и уведомлений копируются из собранного окружения в `Contents/Resources/Licenses`. Сертификаты certifi поставляются по [MPL 2.0](LICENSES/MPL-2.0.txt). Исходный набор доступен в [python-certifi](https://github.com/certifi/python-certifi). Упаковка выполняется [PyInstaller](https://pyinstaller.org/en/stable/license.html).
+The app bundles a separate Python 3.13 runtime with dependencies from [uv.lock](uv.lock), including NumPy, Pillow, PyYAML, OpenCV, ONNX Runtime and certifi. The build copies licenses and notices from the environment to `Contents/Resources/Licenses`. The certifi certificates ship under [MPL 2.0](LICENSES/MPL-2.0.txt). The original bundle is available from [python-certifi](https://github.com/certifi/python-certifi). Packaging uses [PyInstaller](https://pyinstaller.org/en/stable/license.html).
 
-Скриншоты в README получены на вымышленных данных тестами приложения.
+App tests generated the README screenshots using fictional data.

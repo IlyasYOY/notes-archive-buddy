@@ -3,32 +3,32 @@
 [![Android](https://github.com/IlyasYOY/notes-archive-buddy/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/IlyasYOY/notes-archive-buddy/actions/workflows/android.yml)
 [![macOS](https://github.com/IlyasYOY/notes-archive-buddy/actions/workflows/macos.yml/badge.svg?branch=main)](https://github.com/IlyasYOY/notes-archive-buddy/actions/workflows/macos.yml)
 
-Сканируй бумажные тетради на телефоне или Mac. Приложение находит границы листа, выравнивает снимок, делит разворот на страницы и сохраняет оригинал. Сначала можно отснять всю тетрадь, затем разобрать листы из «Стопки».
+Scan paper notebooks on your phone or Mac. Notes Archive Buddy finds the edges, straightens the image, splits two-page spreads and keeps the original. Scan a whole notebook first, then sort the pages in the Stack.
 
 <table>
 <tr><th>Android</th><th>macOS</th></tr>
 <tr>
-<td><img src="docs/images/android.png" alt="Обложка тетради в карусели Android" width="180"></td>
-<td><img src="docs/images/macos.png" alt="Открытая тетрадь с шестью вымышленными страницами на Mac" width="590"></td>
+<td><img src="docs/images/android.png" alt="Stack preview in the Android notebook carousel" width="180"></td>
+<td><img src="docs/images/macos.png" alt="Recent Scans showing six fictional pages on Mac" width="590"></td>
 </tr>
 </table>
 
-Скриншоты получены на вымышленных данных. **Проект в разработке.** Сохраняй бумажные оригиналы и отдельную резервную копию архива.
+The screenshots show a test build with a shared fictional library. **This project is under development.** Keep your paper originals and a separate backup of the archive.
 
-## Первые шаги
+## Getting started
 
-1. [Установи Android-клиент](mobile/README.md) или [приложение для Mac через Homebrew](native/Mac/README.md#homebrew). Каждый клиент работает самостоятельно.
-2. Открой фото пробного разворота. Проверь четыре угла, выбери разворот или одну страницу и отправь результат в «Стопку».
-3. Создай тетрадь и перенеси в неё листы. Оригинал доступен и после правки границ.
-4. Если нужны обе копии, [свяжи устройства по Wi-Fi](docs/SYNC.md). Когда оба приложения открыты в общей сети, они обмениваются изменениями. Удаление из общей корзины тоже синхронизируется.
+1. Install the [Android app](mobile/README.md) or the [Mac app via Homebrew](native/Mac/README.md#homebrew). Each works independently.
+2. Open a test photo of a spread. Check the four corners, choose a spread or a single page and send the result to the Stack.
+3. Create a notebook and move the pages into it. You can still view the original after adjusting the edges.
+4. To keep both copies up to date, [pair the devices over Wi-Fi](docs/SYNC.md). The apps exchange changes while both are open on the same network. Emptying the shared Trash also affects both copies.
 
-Для сканирования, импорта и обмена ключ не нужен. По твоей команде приложение отправит выбранные сканы и инструкции в OpenAI API для распознавания. Это может стоить денег. [Что хранится и передаётся](PRIVACY.md).
+Scanning, importing and syncing require no API key. When you request handwriting recognition, the app sends the selected scans and instructions to the OpenAI API at your expense. On Android, recognizing an eligible scan may trigger a second paid request to Decisions to read the page number. Opening, importing or syncing a scan never triggers these requests. [Learn what the apps store and share](PRIVACY.md).
 
-## Установка и сборка
+## Installation and builds
 
-### macOS через Homebrew
+### macOS via Homebrew
 
-Для Apple Silicon на macOS 15 и новее. Сначала проверь [Cask](Casks/notes-archive-buddy.rb). Приложение подписано локально, без нотариального заверения Apple.
+Requires Apple silicon and macOS 15 or later. Review the [Cask](Casks/notes-archive-buddy.rb) first. The app is locally signed and has no Apple notarization. Gatekeeper may block it.
 
 ```sh
 brew tap ilyasyoy/notes-archive-buddy https://github.com/IlyasYOY/notes-archive-buddy.git
@@ -36,21 +36,21 @@ brew trust --cask ilyasyoy/notes-archive-buddy/notes-archive-buddy
 brew install --cask --require-sha ilyasyoy/notes-archive-buddy/notes-archive-buddy
 ```
 
-Если твоя версия Homebrew не поддерживает `brew trust`, пропусти эту команду. [Обновление, ограничения и переход со старых версий](native/Mac/README.md#homebrew).
+Skip `brew trust` if your version of Homebrew does not support it. See [updates, limitations and migration](native/Mac/README.md#homebrew).
 
-### Сборка из исходников
+### Building from source
 
-| Клиент | Требования | Сборка из корня проекта |
+| Client | Requirements | Run from the project root |
 | --- | --- | --- |
-| [Android](mobile/README.md#локальная-сборка) | Android 10+, arm64. Для сборки нужны JDK 17, SDK 36, Node.js 22.11+, Make и uv | `make android-setup`, затем `NAB_BUILD=26 make android-apk` |
-| [Mac](native/Mac/README.md#запуск) | Apple Silicon, macOS 15+, Swift 6.2+, Make и uv | `make setup-mac-native`, затем `make mac-native` |
+| [Android](mobile/README.md#local-build) | Android 10+, arm64. Build with JDK 17, SDK 36, Node.js 22.11+, Make and uv | `make android-setup`, then `NAB_BUILD=26 make android-apk` |
+| [Mac](native/Mac/README.md#running-the-app) | Apple silicon, macOS 15+, Swift 6.2+, Make and uv | `make setup-mac-native`, then `make mac-native` |
 
-При подготовке сборки загружаются зависимости и [модель ориентации](models.lock.json). В [Releases](https://github.com/IlyasYOY/notes-archive-buddy/releases) выбирай APK для Android и DMG для нативного Mac. Если подходящего выпуска ещё нет, используй исходники. Старые ZIP для Mac открывают браузерный прототип.
+Setup downloads dependencies and the [orientation model](models.lock.json). In [Releases](https://github.com/IlyasYOY/notes-archive-buddy/releases), choose the APK for Android or the DMG for the native Mac app. Build from source if there is no suitable release yet. Older Mac ZIPs launch the browser prototype.
 
-**Переход на Mac.** Нативное приложение начинает с пустой библиотеки. Архивы прежних версий остаются на диске. Для обмена с телефоном нужно заново создать пару. [Установка через Homebrew и переход со старых версий](native/Mac/README.md#homebrew).
+**Migrating on Mac.** The native app starts with an empty library. Previous archives stay on disk. Pair your phone again to sync. See [Homebrew installation and migration](native/Mac/README.md#homebrew).
 
-## Разработка
+## Development
 
-`make setup` готовит Python-окружение. `make check` запускает автономные тесты и Ruff. Проверки клиентов, включая обмен на эмуляторе, описаны в [руководстве для участников](CONTRIBUTING.md).
+`make setup` prepares the Python environment. `make check` runs offline tests and Ruff. The [contributing guide](CONTRIBUTING.md) covers client checks, including sync on an emulator.
 
-[Устройство проекта](docs/PRODUCT.md) · [Проверки](docs/STATUS.md) · [Выпуск](docs/RELEASE.md) · [Сообщить об ошибке](https://github.com/IlyasYOY/notes-archive-buddy/issues/new) · [Безопасность](SECURITY.md) · [MIT](LICENSE) · [Сторонние компоненты](THIRD_PARTY_NOTICES.md)
+[Architecture](docs/PRODUCT.md) · [Checks](docs/STATUS.md) · [Releases](docs/RELEASE.md) · [Report a bug](https://github.com/IlyasYOY/notes-archive-buddy/issues/new) · [Security](SECURITY.md) · [MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

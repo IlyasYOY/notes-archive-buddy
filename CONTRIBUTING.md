@@ -1,15 +1,15 @@
-# Как предложить изменение
+# Proposing a change
 
-Опиши сценарий, ожидаемый результат и фактическое поведение. Для демонстрации используй вымышленный разворот. Вопросы безопасности обсуждай [приватно](SECURITY.md).
+Describe the scenario, expected outcome and actual behavior. Use a fictional spread for demonstrations. Report security issues [privately](SECURITY.md).
 
-| Область | Проверка из корня |
+| Area | Run from the project root |
 | --- | --- |
-| Общая логика, импорт, выпуск | `make setup`, затем `make check` |
-| Распознавание без ключей и сети | `make test-model` |
-| [Android](mobile/README.md) | `make android-setup`, затем `make android-check android-apk` |
-| [Нативный Mac](native/Mac/README.md) | `make setup-mac-native`, затем `make MAC_VERSIONED=1 test-mac-native` |
-| [Обмен между устройствами](docs/SYNC.md#автономная-проверка) | `make test-sync-local`, затем `make test-sync-android` на отдельном эмуляторе |
+| Shared logic, import, releases | `make setup`, then `make check` |
+| Recognition without keys or network access | `make test-model` |
+| [Android](mobile/README.md) | `make android-setup`, then `make android-check android-apk` |
+| [Native Mac](native/Mac/README.md) | `make setup-mac-native`, then `make MAC_VERSIONED=1 test-mac-native` |
+| [Device sync](docs/SYNC.md#offline-checks) | `make test-sync-local`, then `make test-sync-android` on a dedicated emulator |
 
-Для Python нужны uv и Python 3.12, для синтетических страниц — Arial или DejaVu Sans. Тесты macOS требуют Apple Silicon и графического сеанса. Подготовка зависимостей требует сети. Не используй личные данные, реальную камеру и платные API в автоматических тестах.
+Use uv and Python 3.12. Synthetic pages require Arial or DejaVu Sans. macOS tests require Apple silicon and a graphical session. Dependency setup requires network access. Keep personal data, physical cameras and paid APIs out of automated tests.
 
-В PR укажи результат проверок и пропущенные сценарии. Если меняются форматы файлов или обмен, проверь обе платформы и повторный запуск. Правила [выпуска](docs/RELEASE.md) отделены от проверок PR.
+Include check results and any skipped scenarios in the PR. If you change file formats or sync, test both platforms, including a restart. [Release procedures](docs/RELEASE.md) are separate from PR checks.
