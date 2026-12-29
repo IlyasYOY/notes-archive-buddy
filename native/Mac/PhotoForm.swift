@@ -35,35 +35,35 @@ struct PhotoForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Границы снимка").font(.title2.weight(.semibold))
+                Text(tr("Границы снимка")).font(.title2.weight(.semibold))
                 Spacer()
-                Picker("Формат", selection: $mode) {
-                    Text("Авто").tag("auto")
-                    Text("Один лист").tag("single")
-                    Text("Разворот").tag("spread")
+                Picker(tr("Формат"), selection: $mode) {
+                    Text(tr("Авто")).tag("auto")
+                    Text(tr("Один лист")).tag("single")
+                    Text(tr("Разворот")).tag("spread")
                 }.labelsHidden().pickerStyle(.segmented).frame(width: 260)
             }
             Text(
                 preview.corners == nil
-                    ? "Границы не найдены. Перетащи четыре угла или оставь всё фото."
-                    : "Перетащи углы рамки к краям бумаги."
+                    ? tr("Границы не найдены. Перетащи четыре угла или оставь всё фото.")
+                    : tr("Перетащи углы рамки к краям бумаги.")
             )
             .foregroundStyle(Color.dimmed)
             CroppingArea(data: preview.preview, corners: $corners)
                 .frame(height: 348).background(Color.wash, in: RoundedRectangle(cornerRadius: 12))
                 .overlay { if turning { ProgressView() } }
             HStack(spacing: 7) {
-                Tool("Повернуть влево", "rotate.left") { rotate(-90) }
-                Tool("Повернуть вправо", "rotate.right") { rotate(90) }
-                Button("Всё фото") { corners = PhotoPreview.full }
+                Tool(tr("Повернуть влево"), "rotate.left") { rotate(-90) }
+                Tool(tr("Повернуть вправо"), "rotate.right") { rotate(90) }
+                Button(tr("Всё фото")) { corners = PhotoPreview.full }
                 if let detected = preview.corners {
-                    Button("Найденные края") { corners = detected }
+                    Button(tr("Найденные края")) { corners = detected }
                 }
                 Spacer()
                 Text("\(String(preview.width)) × \(String(preview.height))").font(.callout).foregroundStyle(
                     Color.dimmed)
             }
-            DialogButtons(save: "В стопку", cancel: { book.cancelPhoto(preview) }) {
+            DialogButtons(save: tr("В стопку"), cancel: { book.cancelPhoto(preview) }) {
                 book.prepare(preview, corners: corners, mode: mode)
             }
         }
@@ -117,7 +117,7 @@ private struct CroppingArea: View {
                                         ]
                                     }
                             )
-                            .accessibilityLabel("Угол \(i + 1)")
+                            .accessibilityLabel(tr("Угол %@", String(i + 1)))
                     }
                 }.coordinateSpace(name: "crop")
             }
@@ -135,9 +135,9 @@ struct VersionsForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             HStack {
-                Text("До разделения").font(.title2.weight(.semibold))
+                Text(tr("До разделения")).font(.title2.weight(.semibold))
                 Spacer()
-                Picker("Версия", selection: $version) {
+                Picker(tr("Версия"), selection: $version) {
                     ForEach(0..<leaf.frame.history, id: \.self) { index in
                         Text(String(leaf.frame.history - index)).tag(index)
                     }
@@ -152,8 +152,8 @@ struct VersionsForm: View {
                                 Image(nsImage: image).resizable().scaledToFit().frame(width: 177, height: 222)
                             }
                             VStack(alignment: .leading, spacing: 8) {
-                                Text(page.number.map { "Лист " + $0 } ?? "Без номера").font(.headline)
-                                if page.texts.isEmpty { Text("Без текста").foregroundStyle(Color.dimmed) }
+                                Text(page.number.map { tr("Лист ") + $0 } ?? tr("Без номера")).font(.headline)
+                                if page.texts.isEmpty { Text(tr("Без текста")).foregroundStyle(Color.dimmed) }
                                 ForEach(page.texts.indices, id: \.self) { j in
                                     HStack {
                                         Text("Markdown · \(page.texts.count - j)").foregroundStyle(.secondary)
@@ -167,14 +167,14 @@ struct VersionsForm: View {
                         Divider()
                     }
                 } else if let failure {
-                    Text(failure).foregroundStyle(Color.warn)
+                    Text(tr(failure)).foregroundStyle(Color.warn)
                 } else {
                     ProgressView().controlSize(.small)
                 }
             }.frame(height: 390)
             HStack {
                 Spacer()
-                Button("Закрыть") { book.dialog = nil }.keyboardShortcut(.cancelAction).controlSize(.large)
+                Button(tr("Закрыть")) { book.dialog = nil }.keyboardShortcut(.cancelAction).controlSize(.large)
             }
         }
         .padding(22).frame(width: 640)

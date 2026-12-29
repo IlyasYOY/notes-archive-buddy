@@ -1,3 +1,4 @@
+import { t } from './language';
 import React from 'react';
 import { Image, NativeModules, Pressable, StyleSheet, Text, TextInput, View, ScrollView } from 'react-native';
 import { IconButton } from './Icon';
@@ -122,6 +123,7 @@ export function Btn({
   );
 }
 export function Field({
+  testID,
   value,
   change,
   placeholder,
@@ -129,6 +131,7 @@ export function Field({
   secure = false,
   numeric = false,
 }: {
+  testID?: string;
   value: string;
   change: (v: string) => void;
   placeholder: string;
@@ -138,6 +141,7 @@ export function Field({
 }) {
   return (
     <TextInput
+      testID={testID}
       accessibilityLabel={placeholder}
       style={[s.field, multi && { minHeight: 96, textAlignVertical: 'top' }]}
       value={value}
@@ -167,7 +171,7 @@ export function Header({
 }) {
   return (
     <View style={s.header}>
-      {back && <IconButton name="back" label="Назад" on={back} inert={inert} />}
+      {back && <IconButton name="back" label={t('Назад')} on={back} inert={inert} />}
       <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68} style={s.title}>
         {title}
       </Text>

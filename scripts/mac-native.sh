@@ -12,6 +12,8 @@ contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources"
 cp "$build/Notebook" "$contents/MacOS/"
 cp "$build/book.icns" "$contents/Resources/"
+cp -R native/Mac/en.lproj native/Mac/ru.lproj "$contents/Resources/"
+plutil -lint "$contents"/Resources/*.lproj/*.strings
 ditto --noextattr --norsrc "$build/dist/Processor" "$contents/Resources/Processor"
 notices="$contents/Resources/Licenses"
 mkdir -p "$notices"
@@ -47,4 +49,4 @@ if ! mv "$app" "$out/$name"; then
 fi
 if [[ -d "$stage/old.app" ]]; then rm -rf "$stage/old.app"; fi
 rmdir "$stage"
-printf 'Готово · %s/%s/%s\n' "$PWD" "$out" "$name"
+printf 'Built · %s/%s/%s\n' "$PWD" "$out" "$name"

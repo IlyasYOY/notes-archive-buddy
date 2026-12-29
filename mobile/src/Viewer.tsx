@@ -1,3 +1,4 @@
+import { t } from './language';
 import { useState } from 'react';
 import { Animated, Clipboard, Modal, ScrollView, Text, View, StyleSheet } from 'react-native';
 import { Flight, useExpand } from './useExpand';
@@ -66,34 +67,34 @@ export function Viewer({
         style={[StyleSheet.absoluteFill, { backgroundColor: paper, opacity: motion.progress }]}
       />
       <Animated.View style={[s.between, { paddingHorizontal: 6, opacity: motion.progress }]}>
-        <IconButton name="back" label="Назад" on={back} />
+        <IconButton name="back" label={t('Назад')} on={back} />
         <IconButton
           name="blank"
           id="mode-scan"
-          label="Скан листа"
+          label={t('Скан листа')}
           on={() => setMode('scan')}
           active={mode === 'scan'}
         />
         <IconButton
           name="original"
           id="mode-original"
-          label="Оригинал"
+          label={t('Оригинал')}
           on={() => setMode('original')}
           active={mode === 'original'}
         />
         <IconButton
           name="text"
           id="mode-text"
-          label="Текст"
+          label={t('Текст')}
           on={() => setMode('text')}
           active={mode === 'text'}
         />
         {page.trash ? (
-          <IconButton name="restore" label="Восстановить" on={restore} />
+          <IconButton name="restore" label={t('Восстановить')} on={restore} />
         ) : mode === 'text' && page.answer?.text ? (
           <IconButton
             name="copy"
-            label="Скопировать Markdown"
+            label={t('Скопировать Markdown')}
             on={() => {
               Clipboard.setString(page.answer!.text);
               copy();
@@ -104,7 +105,7 @@ export function Viewer({
         ) : (
           <IconButton
             name="send"
-            label={state === 'error' || page.answer ? 'Повторить распознавание' : 'Распознать'}
+            label={state === 'error' || page.answer ? t('Повторить распознавание') : t('Распознать')}
             on={recognize}
             disabled={active || state === 'done'}
           />
@@ -138,25 +139,25 @@ export function Viewer({
                   />
                 )}
                 {active && page.answer?.partial && (
-                  <Text style={s.sub}>Идёт обработка. Показан предыдущий текст.</Text>
+                  <Text style={s.sub}>{t('Идёт обработка. Показан предыдущий текст.')}</Text>
                 )}
                 <Text
                   selectable
                   style={{ color: ink, fontSize: 16, fontFamily: 'monospace', lineHeight: 24 }}
                 >
                   {page.answer
-                    ? page.answer.text || (issue ? '' : 'Текста нет')
+                    ? page.answer.text || (issue ? '' : t('Текста нет'))
                     : active
-                      ? 'Распознаётся…'
+                      ? t('Распознаётся…')
                       : state === 'error'
                         ? ''
-                        : 'Лист ещё не распознан'}
+                        : t('Лист ещё не распознан')}
                 </Text>
               </ScrollView>
               {page.trash && !!page.answer?.text && (
                 <IconButton
                   name="copy"
-                  label="Скопировать Markdown"
+                  label={t('Скопировать Markdown')}
                   on={() => {
                     Clipboard.setString(page.answer!.text);
                     copy();
@@ -206,29 +207,29 @@ export function Viewer({
           <>
             <IconButton
               name="rotate"
-              label="Повернуть скан против часовой стрелки"
+              label={t('Повернуть скан против часовой стрелки')}
               disabled={mode !== 'scan'}
               on={rotate}
             />
             <IconButton
               name="number"
-              label={n ? 'Изменить номер' : 'Указать номер'}
+              label={n ? t('Изменить номер') : t('Указать номер')}
               on={() => setManual(n)}
             />
-            <IconButton name="move" label="Перенести" on={move} />
+            <IconButton name="move" label={t('Перенести')} on={move} />
             {!!page.book && (
               <IconButton
                 name="cover"
-                label={cover ? 'Вернуть в тетрадь' : 'Сделать обложкой'}
+                label={cover ? t('Вернуть в тетрадь') : t('Сделать обложкой')}
                 active={cover || !!page.answer?.cover}
                 on={changeCover}
               />
             )}
           </>
         )}
-        {history && <IconButton name="history" label="История" on={history} />}
+        {history && <IconButton name="history" label={t('История')} on={history} />}
         {!page.trash && (
-          <IconButton name="trash" label="В корзину" danger on={() => act(id, page.image, 'trash')} />
+          <IconButton name="trash" label={t('В корзину')} danger on={() => act(id, page.image, 'trash')} />
         )}
       </Animated.View>
       {manual !== null && (
@@ -236,17 +237,17 @@ export function Viewer({
           <View style={{ flex: 1, justifyContent: 'center', padding: 22, backgroundColor: '#14272188' }}>
             <View style={[s.panel, { backgroundColor: paper }]}>
               <Field
-                placeholder="Номер на бумаге"
+                placeholder={t('Номер на бумаге')}
                 numeric
                 value={manual}
                 change={(v) => setManual(v.replace(/\D/g, '').slice(0, 6))}
               />
               <View style={s.between}>
-                <IconButton name="close" label="Отмена" on={() => setManual(null)} />
+                <IconButton name="close" label={t('Отмена')} on={() => setManual(null)} />
                 <IconButton
                   name="check"
                   primary
-                  label="Сохранить номер"
+                  label={t('Сохранить номер')}
                   on={() => {
                     number(manual);
                     setManual(null);
@@ -263,7 +264,7 @@ export function Viewer({
 export function History({ versions, back }: { versions: Historic[]; back: () => void }) {
   return (
     <>
-      <Header title="История" back={back} />
+      <Header title={t('История')} back={back} />
       <Body>
         {versions.map((entry, i) => (
           <View key={entry.id + '-' + i} style={s.panel}>
@@ -272,14 +273,14 @@ export function History({ versions, back }: { versions: Historic[]; back: () => 
                 <Picture name={entry.image} />
               </View>
             ) : (
-              <Text style={s.sub}>Версия изображения неизвестна</Text>
+              <Text style={s.sub}>{t('Версия изображения неизвестна')}</Text>
             )}
             {!!(entry.manual ?? entry.answer?.number) && (
               <Text style={s.sub}>{entry.manual ?? entry.answer?.number}</Text>
             )}
             {entry.answer && (
               <Text style={{ color: ink, fontFamily: 'monospace' }} selectable>
-                {entry.answer.text || 'Текста нет'}
+                {entry.answer.text || t('Текста нет')}
               </Text>
             )}
           </View>

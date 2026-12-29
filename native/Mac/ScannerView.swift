@@ -6,22 +6,22 @@ private enum Cue: String {
     case edges, left, right, top, bottom, dark, contrast, blocked, blur
     case hold, tracking, processing, saved, duplicate
 
-    var label: String {
+    @MainActor var label: String {
         switch self {
-        case .edges: "Покажи лист целиком"
-        case .left: "Покажи левый край"
-        case .right: "Покажи правый край"
-        case .top: "Покажи верхний край"
-        case .bottom: "Покажи нижний край"
-        case .dark: "Добавь света"
-        case .contrast: "Положи лист на контрастный фон"
-        case .blocked: "Убери то, что закрывает лист"
-        case .blur: "Дождись резкости"
-        case .hold: "Удерживай тетрадь неподвижно"
-        case .tracking: "Уточняю границы"
-        case .processing: "Обрабатываю снимок"
-        case .saved: "Сохранено. Можно перелистывать"
-        case .duplicate: "Уже снято. Перелистни страницу"
+        case .edges: tr("Покажи лист целиком")
+        case .left: tr("Покажи левый край")
+        case .right: tr("Покажи правый край")
+        case .top: tr("Покажи верхний край")
+        case .bottom: tr("Покажи нижний край")
+        case .dark: tr("Добавь света")
+        case .contrast: tr("Положи лист на контрастный фон")
+        case .blocked: tr("Убери то, что закрывает лист")
+        case .blur: tr("Дождись резкости")
+        case .hold: tr("Удерживай тетрадь неподвижно")
+        case .tracking: tr("Уточняю границы")
+        case .processing: tr("Обрабатываю снимок")
+        case .saved: tr("Сохранено. Можно перелистывать")
+        case .duplicate: tr("Уже снято. Перелистни страницу")
         }
     }
 
@@ -92,14 +92,14 @@ struct ScannerView: View {
                 ScanOverlay(guide: scanner.guide, pages: scanner.report?.pages ?? 0, recent: scanner.recent)
             case .choose:
                 VStack(spacing: 14) {
-                    Text("Выбери камеру").font(.title2.weight(.semibold))
+                    Text(tr("Выбери камеру")).font(.title2.weight(.semibold))
                     ForEach(scanner.choices) { choice in
                         Button(choice.name) { scanner.begin(choice.id) }.controlSize(.large)
                     }
                 }
             case .stopping, .starting, .requesting:
                 ProgressView()
-                    .accessibilityLabel(scanner.phase == .stopping ? "Завершаем запись" : "Подключаем камеру")
+                    .accessibilityLabel(scanner.phase == .stopping ? tr("Завершаем запись") : tr("Подключаем камеру"))
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -108,7 +108,7 @@ struct ScannerView: View {
                     .frame(width: 44, height: 44)
                     .background(badgeColor, in: Circle())
             }
-            .accessibilityLabel("Завершить сканирование")
+            .accessibilityLabel(tr("Завершить сканирование"))
             .buttonStyle(.plain).disabled(scanner.phase == .stopping)
             .padding(.top, 34).padding(.trailing, 16)
         }

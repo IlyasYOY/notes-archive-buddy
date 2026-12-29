@@ -1,3 +1,4 @@
+import { t } from './language';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { sheetInsets } from './turn';
@@ -88,7 +89,7 @@ function PaperStack({
             numberOfLines={1}
             style={{ color: ink, fontFamily: 'serif', fontStyle: 'italic', fontSize, flexShrink: 1 }}
           >
-            {system.name}
+            {t(system.name)}
           </Text>
         </View>
       </View>
@@ -309,7 +310,7 @@ function Track({
         const collection = id === STACK || id === RECENT ? id : null;
         const system = collection && systemCovers[collection];
         const scan = collection ? index.page(previews[collection]) : null;
-        const title = add ? 'Создать тетрадь' : (system?.name ?? index.book(id).name);
+        const title = add ? t('Создать тетрадь') : system ? t(system.name) : index.book(id).name;
         return (
           <Slide key={id} offset={offset} index={pos + i} stride={stride} active={enabled}>
             <Pressable

@@ -42,8 +42,32 @@ public final class Buddy extends Application implements ReactApplication {
     return host;
   }
 
+  @Override
+  public void onConfigurationChanged(android.content.res.Configuration config) {
+    super.onConfigurationChanged(config);
+    var locales = RecognitionService.systemLocales();
+    if (locales.equals(lastLocales)) return;
+    lastLocales = locales;
+    if (!"system".equals(RecognitionService.preference(this))) return;
+    String current = RecognitionService.language(this);
+    try {
+      RecognitionService.refreshLanguage(this);
+    } catch (SecurityException denied) {
+      // Notifications are optional.
+    }
+    if (!host.hasInstance()) return;
+    var context = host.getReactInstanceManager().getCurrentReactContext();
+    if (context != null && context.hasActiveReactInstance()) {
+      context.getJSModule(com.facebook.react.modules.core.DeviceEventManagerModule.RCTDeviceEventEmitter.class)
+        .emit("buddyLocale", current);
+    }
+  }
+
+  private android.os.LocaleList lastLocales;
+
   public void onCreate() {
     super.onCreate();
+    lastLocales = RecognitionService.systemLocales();
     Logbook.start(this);
     RecognitionService.cleanRotations(this);
     try {

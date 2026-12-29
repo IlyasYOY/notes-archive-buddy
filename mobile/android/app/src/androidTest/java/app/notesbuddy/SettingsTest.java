@@ -41,6 +41,29 @@ public class SettingsTest extends Sandbox {
   }
 
   @Test
+  public void optionalInstructions() throws Exception {
+    archive(1, 0, false);
+    open(true);
+    for (String value : new String[] { "Keep dates", "" }) {
+      tap("action-settings");
+      scrollTo("general-instructions");
+      var field = find("general-instructions");
+      if (value.isEmpty()) assertEquals("Keep dates", field.getText());
+      else assertTrue(field.getText() == null || field.getText().isEmpty() || field.getText().equals(field.getContentDescription()));
+      field.setText(value);
+      pause(300);
+      scrollTo("save-settings");
+      tap("save-settings");
+      find("action-settings");
+    }
+    tap("action-settings");
+    scrollTo("general-instructions");
+    var cleared = find("general-instructions");
+    assertTrue(cleared.getText() == null || cleared.getText().isEmpty() || cleared.getText().equals(cleared.getContentDescription()));
+    assertTrue(calls.isEmpty());
+  }
+
+  @Test
   public void seedRestart() throws Exception {
     archive(1, 0, false);
     open(true);
@@ -53,9 +76,8 @@ public class SettingsTest extends Sandbox {
     tap("choose-model");
     photo("models");
     tap("model-gpt-6.2-sol");
-    assertTrue(find("choose-effort").getContentDescription().contains("medium"));
     tap("choose-effort");
-    find("effort-medium");
+    assertTrue(find("effort-medium").isSelected());
     assertFalse(phone.hasObject(By.res("effort-none")));
     back();
     back();
@@ -80,7 +102,9 @@ public class SettingsTest extends Sandbox {
     open(true);
     tap("action-settings");
     assertTrue(find("choose-model").getContentDescription().contains("Astra"));
-    assertTrue(find("choose-effort").getContentDescription().contains("high"));
+    tap("choose-effort");
+    assertTrue(find("effort-high").isSelected());
+    back();
     assertTrue(find("fast-mode").isChecked());
     back();
     ArchiveModule.testApi = (file, opts) -> {
@@ -122,7 +146,9 @@ public class SettingsTest extends Sandbox {
     tap("effort-low");
     phone.setOrientationNatural();
     waitUntil("portrait", () -> phone.getDisplayWidth() < phone.getDisplayHeight(), 5000);
-    assertTrue(find("choose-effort").getContentDescription().contains("low"));
+    tap("choose-effort");
+    assertTrue(find("effort-low").isSelected());
+    back();
     back();
     assertTrue(calls.isEmpty());
   }

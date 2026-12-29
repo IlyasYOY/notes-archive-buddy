@@ -114,6 +114,12 @@ def window(folder):
         timeout=180,
         check=True,
     )
+    subprocess.run(
+        [TESTS, sys.executable, folder, SCREENSHOTS, "--language-relaunch"],
+        cwd=ROOT,
+        timeout=45,
+        check=True,
+    )
     check_layout(folder)
 
 
@@ -181,6 +187,14 @@ def packaged(home):
 
 def bundle(home):
     """Exercise the installed processor without the source tree, user data or development PATH."""
+    for locale in ("en", "ru"):
+        strings = APP / "Contents/Resources" / f"{locale}.lproj/InfoPlist.strings"
+        assert "NSCameraUsageDescription" in strings.read_text()
+        assert "NSLocalNetworkUsageDescription" in strings.read_text()
+    table = "en.lproj/Interface.strings"
+    assert (APP / "Contents/Resources" / table).read_bytes() == (
+        ROOT / "native/Mac" / table
+    ).read_bytes()
     files = list(APP.rglob("*"))
     assert all(p.resolve(strict=True).is_relative_to(APP) for p in files if p.is_symlink())
     excluded = {"sessions", "session.json", ".native.lock", ".notebooks.json", "ocr", ".env"}

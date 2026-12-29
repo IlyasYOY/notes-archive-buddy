@@ -1,3 +1,4 @@
+import { t } from './language';
 import { useEffect, useRef, useState } from 'react';
 import {
   AppState,
@@ -71,7 +72,8 @@ export function Scan(props: Props) {
   owner.current = props;
   const { width, height } = useWindowDimensions();
   const wide = width > height;
-  const [icon, label, color] = hints[stage];
+  const [icon, hintKey, color] = hints[stage];
+  const label = t(hintKey);
   const permission = stage === 'PERMISSION';
   const message = permission || stage.endsWith('_ERROR');
   function leave(next: Destination) {
@@ -171,7 +173,13 @@ export function Scan(props: Props) {
         />
       )}
       <View style={{ position: 'absolute', top: 10, right: 12, backgroundColor: neutral, borderRadius: 25 }}>
-        <IconButton name="close" id="scan-close" label="Закрыть камеру" light on={() => leave('close')} />
+        <IconButton
+          name="close"
+          id="scan-close"
+          label={t('Закрыть камеру')}
+          light
+          on={() => leave('close')}
+        />
       </View>
       <View
         style={
@@ -210,7 +218,7 @@ export function Scan(props: Props) {
         <Pressable
           testID="scan-preview"
           accessibilityRole="button"
-          accessibilityLabel="Просмотреть сканы"
+          accessibilityLabel={t('Просмотреть сканы')}
           onPress={() => leave('quick')}
           style={({ pressed }) => ({
             opacity: pressed ? 0.66 : 1,
@@ -245,7 +253,7 @@ export function Scan(props: Props) {
       >
         <IconButton
           name="import"
-          label="Импортировать фото"
+          label={t('Импортировать фото')}
           light
           disabled={!!destination}
           on={() => leave('importFile')}
@@ -257,7 +265,7 @@ export function Scan(props: Props) {
         <IconButton
           name="switch"
           id="scan-switch"
-          label="Сменить камеру"
+          label={t('Сменить камеру')}
           light
           disabled={!ready || stage === 'PROCESSING' || !!destination}
           on={() => {

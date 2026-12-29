@@ -1,3 +1,4 @@
+import { t } from './language';
 import { models } from './archive';
 import type { Diagnostic, Job } from './session';
 
@@ -70,7 +71,7 @@ export function explanation(diagnostic?: Diagnostic, failure?: Job, partialModel
       : failure
         ? (legacy.get(failure.message) ?? 'UNKNOWN')
         : 'PARTIAL';
-  const [title, body] = reasons[reason];
+  const [title, body] = reasons[reason].map(t);
   const settings = ['KEY', 'ACCESS', 'KEY_OR_ACCESS', 'MODEL', 'REJECTED', 'LENGTH', 'REFUSAL'].includes(
     reason,
   );
@@ -79,26 +80,26 @@ export function explanation(diagnostic?: Diagnostic, failure?: Job, partialModel
   const started = diagnostic?.started;
   const http = diagnostic?.http;
   const code = diagnostic?.code;
-  const fields = ['Причина · ' + (reason === 'UNKNOWN' ? 'неизвестна' : title)];
+  const fields = [t('Причина · ') + (reason === 'UNKNOWN' ? t('неизвестна') : title)];
   if (started && Number.isSafeInteger(started) && started > 0 && started < 8640000000000000) {
     const date = new Date(started);
     const pad = (n: number) => String(n).padStart(2, '0');
     fields.push(
-      'Время · ' +
+      t('Время · ') +
         [date.getDate(), date.getMonth() + 1, date.getFullYear()].map(pad).join('.') +
         ' ' +
         [date.getHours(), date.getMinutes(), date.getSeconds()].map(pad).join(':'),
     );
   }
-  if (model && models.includes(model)) fields.push('Модель · ' + model);
+  if (model && models.includes(model)) fields.push(t('Модель · ') + model);
   if (http && Number.isInteger(http) && http >= 100 && http <= 599) fields.push('HTTP · ' + http);
-  if (code && safeCodes.has(code)) fields.push('Код · ' + code);
+  if (code && safeCodes.has(code)) fields.push(t('Код · ') + code);
   const note = partial
     ? hasText
-      ? ' Часть текста сохранена.'
-      : ' Текст не получен.'
+      ? t(' Часть текста сохранена.')
+      : t(' Текст не получен.')
     : hasText
-      ? ' Сохранён текст предыдущей попытки.'
+      ? t(' Сохранён текст предыдущей попытки.')
       : '';
   const charge = ![
     'CONNECT',

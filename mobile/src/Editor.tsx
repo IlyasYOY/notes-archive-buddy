@@ -1,3 +1,4 @@
+import { t } from './language';
 import { View } from 'react-native';
 import { Btn, Header, Picture, Row, sand } from './ui';
 
@@ -14,7 +15,7 @@ export function Editor({
 }) {
   return (
     <>
-      <Header title="Импорт фото" back={back} />
+      <Header title={t('Импорт фото')} back={back} />
       <View style={{ flex: 1, gap: 16, padding: 16 }}>
         <View
           testID="import-preview"
@@ -34,8 +35,8 @@ export function Editor({
           ))}
         </View>
         <Row>
-          <Btn label="Отмена" on={back} />
-          <Btn testID="save-edit" wide primary label="Сохранить" on={() => confirm(draft)} />
+          <Btn label={t('Отмена')} on={back} />
+          <Btn testID="save-edit" wide primary label={t('Сохранить')} on={() => confirm(draft)} />
         </Row>
       </View>
     </>

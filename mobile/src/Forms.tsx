@@ -1,3 +1,4 @@
+import { t, Preference, effortLabel } from './language';
 import { useEffect, useRef, useState } from 'react';
 import { Icon, IconButton } from './Icon';
 import { Queue } from './session';
@@ -14,7 +15,7 @@ import {
   Keyboard,
   StyleSheet,
 } from 'react-native';
-import { Book, Library, Settings, models, efforts, templates, defaults, numberOf } from './archive';
+import { Book, Library, Settings, models, efforts, templates, numberOf } from './archive';
 import {
   Btn,
   Header,
@@ -55,20 +56,20 @@ export function BookForm({
   const [picking, show] = useState(false);
   const remove = () =>
     Alert.alert(
-      'Переместить тетрадь в корзину?',
-      '«' +
-        book?.name +
-        '» можно будет восстановить со всеми листами и обложкой ' +
-        (manualTrash ? 'до очистки корзины.' : 'в течение 30 дней.'),
+      t('Переместить тетрадь в корзину?'),
+      (manualTrash
+        ? t('«%s» можно будет восстановить со всеми листами и обложкой до очистки корзины.')
+        : t('«%s» можно будет восстановить со всеми листами и обложкой в течение 30 дней.')
+      ).replace('%s', () => book?.name ?? ''),
       [
-        { text: 'Отмена', style: 'cancel' },
-        { text: 'В корзину', style: 'destructive', onPress: trash },
+        { text: t('Отмена'), style: 'cancel' },
+        { text: t('В корзину'), style: 'destructive', onPress: trash },
       ],
     );
   return (
     <>
-      <Header title={book ? 'Тетрадь' : 'Новая тетрадь'} back={close}>
-        {book && <IconButton id="trash-book" name="trash" label="Удалить тетрадь" danger on={remove} />}
+      <Header title={book ? t('Тетрадь') : t('Новая тетрадь')} back={close}>
+        {book && <IconButton id="trash-book" name="trash" label={t('Удалить тетрадь')} danger on={remove} />}
       </Header>
       <Body>
         <View style={[s.between, { gap: 16 }]}>
@@ -76,7 +77,7 @@ export function BookForm({
             <Pressable
               testID="pick-cover"
               accessibilityRole="button"
-              accessibilityLabel="Выбрать обложку"
+              accessibilityLabel={t('Выбрать обложку')}
               accessibilityState={{ disabled: !pages.length }}
               disabled={!pages.length}
               onPress={() => show(true)}
@@ -113,13 +114,13 @@ export function BookForm({
             </Pressable>
           )}
           <View style={{ flex: 1 }}>
-            <Field placeholder="Название" value={name} change={setName} />
+            <Field placeholder={t('Название')} value={name} change={setName} />
           </View>
         </View>
         <Row>
           {colors.map((c) => (
             <Pressable
-              accessibilityLabel={'Цвет ' + c}
+              accessibilityLabel={t('Цвет ') + c}
               key={c}
               onPress={() => setColor(c)}
               style={{
@@ -135,16 +136,16 @@ export function BookForm({
             </Pressable>
           ))}
         </Row>
-        <Text style={s.heading}>Подсказка для распознавания</Text>
+        <Text style={s.heading}>{t('Подсказка для распознавания')}</Text>
         <Row>
           {Object.entries(templates).map(([label, v]) => (
-            <Btn key={label} label={label} on={() => setPrompt(v)} />
+            <Btn key={label} label={label === 'Испанский' ? t('Испанский') : label} on={() => setPrompt(v)} />
           ))}
         </Row>
-        <Field placeholder="Особенности записей в тетради" value={prompt} change={setPrompt} multi />
+        <Field placeholder={t('Особенности записей в тетради')} value={prompt} change={setPrompt} multi />
         <Btn
           primary
-          label="Сохранить"
+          label={t('Сохранить')}
           disabled={!name.trim()}
           on={() => submit({ name: name.trim(), prompt, color, cover })}
         />
@@ -152,12 +153,12 @@ export function BookForm({
       {picking && (
         <Modal visible animationType="slide" onRequestClose={() => show(false)}>
           <View style={s.screen}>
-            <Header title="Обложка" back={() => show(false)}>
+            <Header title={t('Обложка')} back={() => show(false)}>
               {!!cover && (
                 <IconButton
                   name="restore"
                   id="reset-cover"
-                  label="Вернуть обложку в листы"
+                  label={t('Вернуть обложку в листы')}
                   on={() => {
                     choose('');
                     show(false);
@@ -176,7 +177,7 @@ export function BookForm({
                   <Pressable
                     testID={'cover-' + k}
                     accessibilityRole="button"
-                    accessibilityLabel={'Лист ' + (numberOf(p) || index + 1 + ' в подборке')}
+                    accessibilityLabel={t('Лист ') + (numberOf(p) || index + 1 + t(' в подборке'))}
                     accessibilityState={{ selected: k === cover }}
                     style={{ width: '33.333%', padding: 5 }}
                     onPress={() => {
@@ -243,7 +244,9 @@ function Dropdown({
     set(null);
   };
   const title = (v: string) =>
-    v.replace(/^gpt-([\d.]+)-(\w)(\w+)$/, (_, n, a, b) => 'GPT-' + n + ' ' + a.toUpperCase() + b);
+    id === 'effort'
+      ? effortLabel(v)
+      : v.replace(/^gpt-([\d.]+)-(\w)(\w+)$/, (_, n, a, b) => 'GPT-' + n + ' ' + a.toUpperCase() + b);
   function open() {
     Keyboard.dismiss();
     expand(true);
@@ -291,7 +294,7 @@ function Dropdown({
         <Modal transparent visible onRequestClose={close} animationType="fade">
           <Pressable
             style={[StyleSheet.absoluteFill, { backgroundColor: '#142b241c' }]}
-            accessibilityLabel="Закрыть меню"
+            accessibilityLabel={t('Закрыть меню')}
             onPress={close}
           />
           <View
@@ -349,6 +352,8 @@ function Dropdown({
   );
 }
 type SettingsProps = {
+  language: Preference;
+  chooseLanguage: (value: Preference) => void;
   value: Settings;
   close: () => void;
   save: (s: Settings) => void;
@@ -362,6 +367,8 @@ type SettingsProps = {
   control: (resume: boolean) => void;
 };
 export function Preferences({
+  language,
+  chooseLanguage,
   value,
   close,
   save,
@@ -381,37 +388,68 @@ export function Preferences({
       keyChanged(await native.setKey(token.trim()));
       setKey('');
     } catch {
-      Alert.alert('Проверь ключ', 'Не удалось сохранить ключ на устройстве.');
+      Alert.alert(t('Проверь ключ'), t('Не удалось сохранить ключ на устройстве.'));
     }
   }
   return (
     <>
-      <Header title="Настройки" back={close}>
-        <IconButton name="trash" id="open-trash" label="Корзина" on={trash} />
+      <Header title={t('Настройки')} back={close}>
+        <IconButton name="trash" id="open-trash" label={t('Корзина')} on={trash} />
       </Header>
       <Body>
+        <View style={[s.between, { flexWrap: 'wrap', rowGap: 4 }]}>
+          <Text style={s.heading}>{t('Язык')}</Text>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel={t('Язык')}
+            style={{ flexDirection: 'row', flexWrap: 'wrap', maxWidth: '100%', backgroundColor: sand, borderRadius: 14 }}
+          >
+            {(['system', 'en', 'ru'] as const).map((code) => (
+              <Pressable
+                key={code}
+                testID={'language-' + code}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: language === code }}
+                onPress={() => chooseLanguage(code)}
+                style={{
+                  minHeight: 48,
+                  paddingHorizontal: 9,
+                  justifyContent: 'center',
+                  borderRadius: 14,
+                  backgroundColor: language === code ? green : 'transparent',
+                }}
+              >
+                <Text style={{ fontSize: 15, fontWeight: '600', color: language === code ? 'white' : ink }}>
+                  {code === 'system' ? t('Системный') : code === 'en' ? 'English' : 'Русский'}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
         <QueuePanel queue={queue} control={control} />
         <Text style={s.heading}>OpenAI API</Text>
         <Text style={s.sub}>
-          {hasKey ? 'Ключ сохранён на телефоне. ' : ''}«Распознать» отправляет сканы в платный API OpenAI.
-          Для листа без номера возможен второй платный запрос.
+          {hasKey ? t('Ключ сохранён на телефоне. ') : ''}
+          {t(
+            '«Распознать» отправляет сканы в платный API OpenAI. Для листа без номера возможен второй платный запрос.',
+          )}
         </Text>
-        <Field value={key} change={setKey} placeholder={hasKey ? 'Новый ключ' : 'Ключ API'} secure />
+        <Field value={key} change={setKey} placeholder={hasKey ? t('Новый ключ') : t('Ключ API')} secure />
         <Row>
           <Btn
-            label={hasKey ? 'Заменить ключ' : 'Сохранить ключ'}
+            label={hasKey ? t('Заменить ключ') : t('Сохранить ключ')}
             disabled={!key.trim()}
             on={() => persistKey(key)}
           />
           {hasKey && (
             <Btn
-              label="Удалить ключ"
+              label={t('Удалить ключ')}
               danger
               quiet
               on={() =>
-                Alert.alert('Удалить ключ?', undefined, [
-                  { text: 'Отмена' },
-                  { text: 'Удалить', onPress: () => persistKey('') },
+                Alert.alert(t('Удалить ключ?'), undefined, [
+                  { text: t('Отмена') },
+                  { text: t('Удалить'), onPress: () => persistKey('') },
                 ])
               }
             />
@@ -419,7 +457,7 @@ export function Preferences({
         </Row>
         <Dropdown
           id="model"
-          label="Модель"
+          label={t('Модель')}
           value={v.model}
           options={models}
           change={(model) =>
@@ -428,7 +466,7 @@ export function Preferences({
         />
         <Dropdown
           id="effort"
-          label="Уровень рассуждения"
+          label={t('Уровень рассуждения')}
           value={v.effort}
           options={efforts.slice(v.model === models[0] ? 0 : 1)}
           change={(effort) => edit({ ...v, effort })}
@@ -436,29 +474,31 @@ export function Preferences({
         <View style={s.between}>
           <Text style={s.heading}>Fast</Text>
           <Switch
+            accessibilityLabel="Fast"
             testID="fast-mode"
             value={v.fast}
             onValueChange={(fast) => edit({ ...v, fast })}
             trackColor={{ true: green }}
           />
         </View>
-        <Text style={s.heading}>Общая инструкция</Text>
+        <Text style={s.heading}>{t('Общая инструкция')}</Text>
         <Field
+          testID="general-instructions"
           value={v.prompt}
           change={(prompt) => edit({ ...v, prompt })}
-          placeholder="Как читать записи"
+          placeholder={t('Необязательно')}
           multi
         />
-        <Btn label="Вернуть стандартную инструкцию" on={() => edit({ ...v, prompt: defaults.prompt })} />
-        <Btn testID="save-settings" label="Сохранить настройки" primary on={() => save(v)} />
-        <Text style={s.heading}>Резервные копии</Text>
+        <Btn testID="save-settings" label={t('Сохранить настройки')} primary on={() => save(v.prompt.trim() ? v : { ...v, prompt: '' })} />
+        <Text style={s.heading}>{t('Резервные копии')}</Text>
         <Text style={s.sub}>
-          Файл содержит фото и тексты без шифрования. Ключ API в копию не входит. Импорт объединит записи с
-          архивом на телефоне.
+          {t(
+            'Файл содержит фото и тексты без шифрования. Ключ API в копию не входит. Импорт объединит записи с архивом на телефоне.',
+          )}
         </Text>
-        <Btn label="Создать копию" on={exportFile} />
-        <Btn label="Восстановить из файла" on={restore} />
-        <Btn testID="export-logs" label="Экспорт логов" on={exportLogs} />
+        <Btn label={t('Создать копию')} on={exportFile} />
+        <Btn label={t('Восстановить из файла')} on={restore} />
+        <Btn testID="export-logs" label={t('Экспорт логов')} on={exportLogs} />
       </Body>
     </>
   );
@@ -471,19 +511,21 @@ function QueuePanel({ queue, control }: { queue: Queue; control: (resume: boolea
   return (
     <View style={s.panel} testID="queue">
       <View style={s.between}>
-        <Text style={[s.heading, { flex: 1 }]}>Распознавание</Text>
+        <Text style={[s.heading, { flex: 1 }]}>{t('Распознавание')}</Text>
         {active && queue.paused === 'user' && (
-          <IconButton name="play" label="Продолжить очередь" on={() => control(true)} />
+          <IconButton name="play" label={t('Продолжить очередь')} on={() => control(true)} />
         )}
-        {active && <IconButton name="stop" label="Остановить очередь" on={() => control(false)} />}
+        {active && <IconButton name="stop" label={t('Остановить очередь')} on={() => control(false)} />}
       </View>
       {active && (
         <Text style={s.sub} testID="queue-progress">
-          Обработано {queue.done} из {queue.total}
+          {t('Обработано %d из %d').replace('%d', String(queue.done)).replace('%d', String(queue.total))}
         </Text>
       )}
-      {active && queue.paused === 'key' && <Text style={s.sub}>Очередь ждёт действующий ключ.</Text>}
-      {failed && <Text style={s.sub}>Нажми на красный треугольник на листе, чтобы узнать причину сбоя.</Text>}
+      {active && queue.paused === 'key' && <Text style={s.sub}>{t('Очередь ждёт действующий ключ.')}</Text>}
+      {failed && (
+        <Text style={s.sub}>{t('Нажми на красный треугольник на листе, чтобы узнать причину сбоя.')}</Text>
+      )}
     </View>
   );
 }

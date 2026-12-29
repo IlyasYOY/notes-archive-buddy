@@ -1,5 +1,6 @@
+import { t, Language, Preference, setLanguage } from './language';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Modal, Text, View, ToastAndroid, Platform } from 'react-native';
+import { ActivityIndicator, AppState, DeviceEventEmitter, BackHandler, Modal, Text, View, ToastAndroid, Platform } from 'react-native';
 import {
   addFrame,
   Archive,
@@ -44,7 +45,36 @@ type Screen =
 const locations: Location[] = ['shelf', 'recent', 'stack', 'book', 'trash', 'quick'];
 const toast = (message: string) => ToastAndroid.show(message, ToastAndroid.SHORT);
 
+type Interface = { preference: Preference; language: Language };
+setLanguage(native.language);
+
 export default function App() {
+  const [interfaceState, refreshLanguage] = useState<Interface>({ preference: native.preference, language: native.language });
+  function applyLanguage(value: Interface) {
+    setLanguage(value.language);
+    refreshLanguage(value);
+  }
+  useEffect(() => {
+    // React can keep the bridge alive across activity recreation.
+    const read = () => native.currentLanguage().then(applyLanguage).catch(fail);
+    const locale = DeviceEventEmitter.addListener('buddyLocale', read);
+    const state = AppState.addEventListener('change', (s) => {
+      if (s === 'active') read();
+    });
+    read();
+    return () => {
+      locale.remove();
+      state.remove();
+    };
+  }, []);
+  async function chooseLanguage(next: Preference) {
+    try {
+      const language = await native.setLanguage(next);
+      applyLanguage({ preference: next, language });
+    } catch {
+      fail(new Error(t('Не удалось сохранить язык.')));
+    }
+  }
   const {
     state: a,
     ready,
@@ -251,7 +281,7 @@ export default function App() {
           'book' in change &&
           (valid.length !== affected.length || (change.book && !v.books.includes(change.book)))
         )
-          throw Error('Не удалось перенести лист. Проверь тетрадь.');
+          throw Error(t('Не удалось перенести лист. Проверь тетрадь.'));
         return moveSheets(d, valid, change);
       },
       (saved) => {
@@ -330,10 +360,10 @@ export default function App() {
       if (which === 1) {
         await session.refresh(true);
         await native.exportFile();
-        toast('Копия сохранена');
+        toast(t('Копия сохранена'));
       } else {
         await session.restore(data);
-        toast('Архив объединён');
+        toast(t('Архив объединён'));
         home();
       }
     });
@@ -361,24 +391,29 @@ export default function App() {
         {origin === 'trash' ? (
           <IconButton
             name="restore"
-            label="Восстановить выбранные"
+            label={t('Восстановить выбранные')}
             disabled={!selected.length}
             on={() => batch(selected, { trash: false })}
           />
         ) : (
           <>
-            <IconButton name="move" label="Перенести" disabled={!selected.length} on={() => move(true)} />
+            <IconButton
+              name="move"
+              label={t('Перенести')}
+              disabled={!selected.length}
+              on={() => move(true)}
+            />
             <IconButton
               name="send"
               primary
-              label="Распознать выбранные"
+              label={t('Распознать выбранные')}
               disabled={!eligible.length}
               on={() => void recognize(eligible, settings, true)}
             />
             <IconButton
               name="trash"
               danger
-              label="В корзину"
+              label={t('В корзину')}
               disabled={!selected.length}
               on={() => batch(selected, { trash: true })}
             />
@@ -392,7 +427,11 @@ export default function App() {
     if (!ready)
       return (
         <View style={{ flex: 1, justifyContent: 'center' }}>
-          {problem ? <Btn label="Повторить открытие" on={reload} /> : <ActivityIndicator color={green} />}
+          {problem ? (
+            <Btn label={t('Повторить открытие')} on={reload} />
+          ) : (
+            <ActivityIndicator color={green} />
+          )}
         </View>
       );
     if (screen === 'organize') return <Organizer index={a} shelf={shelf} back={back} />;
@@ -401,6 +440,8 @@ export default function App() {
     if (screen === 'settings')
       return (
         <Preferences
+          language={interfaceState.preference}
+          chooseLanguage={chooseLanguage}
           value={a.settings}
           hasKey={key}
           keyChanged={setKey}
@@ -412,7 +453,7 @@ export default function App() {
           exportFile={() => backup(1)}
           exportLogs={() =>
             task(async () => {
-              if (await native.pick(3)) toast('Логи сохранены');
+              if (await native.pick(3)) toast(t('Логи сохранены'));
             })
           }
           restore={() => backup(2)}
@@ -452,9 +493,9 @@ export default function App() {
     if (screen === 'review')
       return (
         <>
-          <Header title="Проверить" back={back} />
+          <Header title={t('Проверить')} back={back} />
           <Body>
-            {!a.conflicts.length && <Text style={s.sub}>Все изменения разобраны</Text>}
+            {!a.conflicts.length && <Text style={s.sub}>{t('Все изменения разобраны')}</Text>}
             {a.conflicts.map((list) => {
               const [k, field] = list[0].key.split('.');
               return (
@@ -462,15 +503,15 @@ export default function App() {
                   <Text style={s.heading}>
                     {(
                       {
-                        manual: 'Номер листа',
-                        book: 'Тетрадь',
-                        answer: 'Текст',
-                        image: 'Скан',
-                        active: 'Разделение',
-                        trash: 'Корзина',
-                        cover: 'Обложка',
-                        turns: 'Поворот',
-                        bin: 'Тетрадь в корзине',
+                        manual: t('Номер листа'),
+                        book: t('Тетрадь'),
+                        answer: t('Текст'),
+                        image: t('Скан'),
+                        active: t('Разделение'),
+                        trash: t('Корзина'),
+                        cover: t('Обложка'),
+                        turns: t('Поворот'),
+                        bin: t('Тетрадь в корзине'),
                       } as Record<string, string>
                     )[field] || field}
                   </Text>
@@ -484,19 +525,19 @@ export default function App() {
                         <Text style={s.sub}>
                           {field === 'bin'
                             ? e.value
-                              ? 'В корзине'
-                              : 'На полке'
+                              ? t('В корзине')
+                              : t('На полке')
                             : field === 'turns'
                               ? e.value * 90 + '° ↶'
                               : field === 'book'
-                                ? a.book(e.value)?.name || 'Стопка'
+                                ? a.book(e.value)?.name || t('Стопка')
                                 : typeof e.value === 'string'
                                   ? e.value
                                   : JSON.stringify(e.value)}
                         </Text>
                       )}
                       <Btn
-                        label="Выбрать"
+                        label={t('Выбрать')}
                         on={() => update((d) => patch(d, { [k]: { [field]: e.value } }, e.at))}
                       />
                     </View>
@@ -559,7 +600,7 @@ export default function App() {
           )
         }
         copy={() => {
-          if (Number(Platform.Version) < 33) toast('Скопировано');
+          if (Number(Platform.Version) < 33) toast(t('Скопировано'));
         }}
       />
     );
@@ -709,17 +750,21 @@ export default function App() {
               paddingBottom: 34,
             }}
           >
-            <Header title="Перенести">
-              <IconButton name="close" label="Закрыть" on={() => move(false)} />
+            <Header title={t('Перенести')}>
+              <IconButton name="close" label={t('Закрыть')} on={() => move(false)} />
             </Header>
             <Body>
               {['', ...a.books]
                 .filter((k) => transfer.some((id) => a.page(id)?.book !== k))
                 .map((k) => (
-                  <Btn key={k} label={a.book(k)?.name || 'Стопка'} on={() => batch(transfer, { book: k })} />
+                  <Btn
+                    key={k}
+                    label={a.book(k)?.name || t('Стопка')}
+                    on={() => batch(transfer, { book: k })}
+                  />
                 ))}
               <Btn
-                label="Создать тетрадь"
+                label={t('Создать тетрадь')}
                 primary
                 on={() => {
                   move(false);

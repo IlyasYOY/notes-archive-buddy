@@ -17,6 +17,8 @@ The screenshots show a test build with a shared fictional library. **This projec
 
 ## Getting started
 
+**Settings → Language** defaults to **System** until you choose a language on this device. The app uses the first supported language in your system preferences and falls back to English if neither is listed. Choose **English** or **Русский** to override the system on this device. Changes take effect immediately and persist across restarts. Notes and recognition instructions keep their original language.
+
 1. Install the [Android app](mobile/README.md) or the [Mac app via Homebrew](native/Mac/README.md#homebrew). Each works independently.
 2. Open a test photo of a spread. Check the four corners, choose a spread or a single page and send the result to the Stack.
 3. Create a notebook and move the pages into it. You can still view the original after adjusting the edges.

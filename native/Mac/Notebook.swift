@@ -81,7 +81,7 @@ final class Notebook {
     var archive: Archive? { library?.archive }
     var books: [String] { library?.books(favorites: favorites) ?? [] }
     var isBook: Bool { Shelf.isBook(shelf) }
-    var title: String { library?.name(shelf) ?? "Тетради" }
+    var title: String { library?.name(shelf) ?? tr("Тетради") }
     var page: Leaf? { openedID.flatMap { library?.byID[$0] } }
     var filter: LeafFilter { positions[shelf]?.filter ?? .all }
     var focusedID: String? { positions[shelf]?.focused.contains(filter) == true ? anchor : nil }
@@ -119,7 +119,7 @@ final class Notebook {
     func start() {
         guard busy == nil, library == nil else { return }
         let retry = problem != nil
-        perform("Открываем архив…") {
+        perform(tr("Открываем архив…")) {
             if retry { await self.processor.retryStartup() }
             try await self.reload()
             self.go(self.firstShelf)
@@ -169,7 +169,7 @@ final class Notebook {
         var args = archive.credentials
         if let id { args["book"] = id; args["remove"] = remove }
         else { args["action"] = "empty" }
-        perform("Обновляем корзину…") { [self] in
+        perform(tr("Обновляем корзину…")) { [self] in
             try await processor.apply("trash-sync", args)
             try await reload()
             if let id, remove && shelf == id { go(firstShelf) }
@@ -293,7 +293,7 @@ final class Notebook {
         args.merge(fields) { _, value in value }
         let previous = pages.firstIndex { $0.id == anchor } ?? 0
         let first = leaves[0]
-        perform("Сохраняем…") { [self] in
+        perform(tr("Сохраняем…")) { [self] in
             try await processor.apply("pages", args)
             dialog = nil
             try await reload()
@@ -312,12 +312,12 @@ final class Notebook {
             switch action {
             case "move":
                 if let dest = fields["book"] as? String {
-                    notice = "Перенесено в «\(library.name(dest))» · \(leaves.count)"
+                    notice = tr("Перенесено в «%@» · %@", library.name(dest), String(leaves.count))
                 }
             case "trash":
                 notice =
                     fields["remove"] as? Bool == true
-                    ? "В корзине · \(leaves.count)" : "Восстановлено · \(leaves.count)"
+                    ? tr("В корзине · %@", String(leaves.count)) : tr("Восстановлено · %@", String(leaves.count))
             default: break
             }
         }
@@ -326,7 +326,7 @@ final class Notebook {
     func saveSettings(_ fields: [String: Any], moving: [Leaf] = []) {
         guard canEdit, let archive else { return }
         let args = archive.credentials.merging(fields) { _, rhs in rhs }
-        perform("Сохраняем…") { [self] in
+        perform(tr("Сохраняем…")) { [self] in
             let saved = try await processor.call("settings", args, as: SavedBook.self)
             dialog = nil
             if let id = saved.book, !moving.isEmpty {
@@ -340,7 +340,7 @@ final class Notebook {
                             "access": archive.access, "revision": archive.revision + 1,
                         ])
                 } catch {
-                    throw NotebookError("Тетрадь создана. Перенос не завершён. " + error.localizedDescription)
+                    throw NotebookError(tr("Тетрадь создана. Перенос не завершён. ") + tr(error.localizedDescription))
                 }
             }
             try await reload()
@@ -351,7 +351,7 @@ final class Notebook {
     func rotate(_ leaf: Leaf) {
         guard canActivate, let archive, leaf.editable, readingMode == .scan,
             page?.contentID == leaf.contentID else { return }
-        perform("Поворот листа") { [self] in
+        perform(tr("Поворот листа")) { [self] in
             var args = leaf.reference.merging(archive.credentials) { _, rhs in rhs }
             args["turns"] = 1
             args["rotateScan"] = true
@@ -370,8 +370,8 @@ extension Notebook {
         panel.allowedContentTypes = [.jpeg, .png, .heic, .heif]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        panel.prompt = "Открыть фото"
-        panel.message = "Один снимок JPEG, PNG или HEIC до 32 МиБ и 52 Мп."
+        panel.prompt = tr("Открыть фото")
+        panel.message = tr("Один снимок JPEG, PNG или HEIC до 32 МиБ и 52 Мп.")
         pickerOpen = true
         panel.begin { [weak self] response in
             guard let self else { return }
@@ -382,7 +382,7 @@ extension Notebook {
 
     func importPhoto(_ url: URL) {
         guard canActivate else { return }
-        perform("Готовим фото…") { [self] in
+        perform(tr("Готовим фото…")) { [self] in
             let data = try await Task.detached(priority: .userInitiated) {
                 let input = try FileHandle(forReadingFrom: url)
                 defer { try? input.close() }
@@ -399,14 +399,14 @@ extension Notebook {
 
     func cancelPhoto(_ photo: PhotoPreview) {
         dialog = nil
-        perform("Закрываем фото…") { [self] in
+        perform(tr("Закрываем фото…")) { [self] in
             try await processor.apply("photo/cancel", ["photo": photo.photo])
         }
     }
 
     func prepare(_ photo: PhotoPreview, corners: [[Double]], mode: String) {
         guard canEdit else { return }
-        perform("Добавляем в стопку…") { [self] in
+        perform(tr("Добавляем в стопку…")) { [self] in
             let result = try await processor.call(
                 "prepare", ["photo": photo.photo, "corners": corners, "mode": mode], as: ScanReport.self)
             dialog = nil
@@ -419,7 +419,7 @@ extension Notebook {
         if let key, let first = library?.pages(in: Shelf.inbox).first(where: { $0.frame.key == key }) {
             go(Shelf.inbox, focus: first.id)
             if openFirst { open(first) }
-            notice = "Скан сохранён"
+            notice = tr("Скан сохранён")
         }
     }
 

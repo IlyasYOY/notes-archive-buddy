@@ -6,8 +6,16 @@ import SwiftUI
     enum NotesArchiveBuddy {
         @MainActor static func main() {
             let app = NSApplication.shared
-            let delegate = Application(
-                book: Notebook(processor: Processor(probe: CommandLine.arguments.contains("--probe"))))
+            let probe = CommandLine.arguments.contains("--probe")
+            let defaults: UserDefaults
+            if probe {
+                // Launch Services acceptance must not read the installed app's preferences.
+                defaults = UserDefaults(suiteName: "app.notesbuddy.tests." + UUID().uuidString)!
+                guard UIString.english["Настройки"] == "Settings" else { exit(1) }
+            } else {
+                defaults = .standard
+            }
+            let delegate = Application(book: Notebook(processor: Processor(probe: probe), defaults: defaults))
             app.delegate = delegate
             app.setActivationPolicy(.regular)
             withExtendedLifetime(delegate) { app.run() }
@@ -25,6 +33,13 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     init(book: Notebook) { self.book = book }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        UIString.shared.load(book.defaults)
+        NotificationCenter.default.addObserver(self, selector: #selector(localeChanged),
+            name: NSLocale.currentLocaleDidChangeNotification, object: nil)
+        UIString.shared.onChange = { [weak self] in
+            guard let self else { return }
+            NSApp.mainMenu = self.menu()
+        }
         NSApp.mainMenu = menu()
         let root = MainView().environment(book)
         let controller = NSHostingController(rootView: root)
@@ -56,6 +71,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             Task { await NativeTests.run(self) }
         #endif
     }
+
+    @objc private func localeChanged() { UIString.shared.refresh() }
+
+    func applicationDidBecomeActive(_ notification: Notification) { UIString.shared.refresh() }
 
     private func front() {
         #if !NAB_TESTS
@@ -149,37 +168,37 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item.target = owner
         }
         let app = group("Notes Archive Buddy")
-        add(app, "О Notes Archive Buddy", "", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
+        add(app, tr("О Notes Archive Buddy"), "", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
         app.addItem(.separator())
-        add(app, "Настройки…", ",", #selector(settings), owner: self)
+        add(app, tr("Настройки…"), ",", #selector(settings), owner: self)
         app.addItem(.separator())
-        add(app, "Скрыть Notes Archive Buddy", "h", #selector(NSApplication.hide(_:)))
-        add(app, "Скрыть остальные", "h", #selector(NSApplication.hideOtherApplications(_:)), [.command, .option])
-        add(app, "Показать все", "", #selector(NSApplication.unhideAllApplications(_:)))
+        add(app, tr("Скрыть Notes Archive Buddy"), "h", #selector(NSApplication.hide(_:)))
+        add(app, tr("Скрыть остальные"), "h", #selector(NSApplication.hideOtherApplications(_:)), [.command, .option])
+        add(app, tr("Показать все"), "", #selector(NSApplication.unhideAllApplications(_:)))
         app.addItem(.separator())
-        add(app, "Завершить Notes Archive Buddy", "q", #selector(NSApplication.terminate(_:)))
-        let file = group("Файл")
-        add(file, "Новая тетрадь…", "n", #selector(newBook), owner: self)
-        add(file, "Открыть фото…", "o", #selector(photo), owner: self)
-        add(file, "Сканировать", "s", #selector(scan), [.command, .shift], owner: self)
+        add(app, tr("Завершить Notes Archive Buddy"), "q", #selector(NSApplication.terminate(_:)))
+        let file = group(tr("Файл"))
+        add(file, tr("Новая тетрадь…"), "n", #selector(newBook), owner: self)
+        add(file, tr("Открыть фото…"), "o", #selector(photo), owner: self)
+        add(file, tr("Сканировать"), "s", #selector(scan), [.command, .shift], owner: self)
         file.addItem(.separator())
-        add(file, "Закрыть окно", "w", #selector(NSWindow.performClose(_:)))
-        let edit = group("Правка")
-        add(edit, "Отменить", "z", Selector(("undo:")))
-        add(edit, "Повторить", "z", Selector(("redo:")), [.command, .shift])
+        add(file, tr("Закрыть окно"), "w", #selector(NSWindow.performClose(_:)))
+        let edit = group(tr("Правка"))
+        add(edit, tr("Отменить"), "z", Selector(("undo:")))
+        add(edit, UIString.redo, "z", Selector(("redo:")), [.command, .shift])
         edit.addItem(.separator())
-        add(edit, "Вырезать", "x", #selector(NSText.cut(_:)))
-        add(edit, "Скопировать", "c", #selector(NSText.copy(_:)))
-        add(edit, "Вставить", "v", #selector(NSText.paste(_:)))
-        add(edit, "Выбрать все", "a", #selector(selectAllAction(_:)), owner: self)
-        let view = group("Вид")
-        add(view, "К миниатюрам", "[", #selector(back), owner: self)
-        add(view, "Боковая панель", "s", #selector(toggleSidebar), [.command, .control], owner: self)
-        add(view, "Полноэкранный режим", "f", #selector(NSWindow.toggleFullScreen(_:)), [.command, .control])
-        let windows = group("Окно")
-        add(windows, "Свернуть", "m", #selector(NSWindow.performMiniaturize(_:)))
-        add(windows, "Изменить масштаб", "", #selector(NSWindow.performZoom(_:)))
-        add(windows, "Библиотека", "1", #selector(reopen), owner: self)
+        add(edit, tr("Вырезать"), "x", #selector(NSText.cut(_:)))
+        add(edit, tr("Скопировать"), "c", #selector(NSText.copy(_:)))
+        add(edit, tr("Вставить"), "v", #selector(NSText.paste(_:)))
+        add(edit, tr("Выбрать все"), "a", #selector(selectAllAction(_:)), owner: self)
+        let view = group(tr("Вид"))
+        add(view, tr("К миниатюрам"), "[", #selector(back), owner: self)
+        add(view, tr("Боковая панель"), "s", #selector(toggleSidebar), [.command, .control], owner: self)
+        add(view, tr("Полноэкранный режим"), "f", #selector(NSWindow.toggleFullScreen(_:)), [.command, .control])
+        let windows = group(tr("Окно"))
+        add(windows, tr("Свернуть"), "m", #selector(NSWindow.performMiniaturize(_:)))
+        add(windows, tr("Изменить масштаб"), "", #selector(NSWindow.performZoom(_:)))
+        add(windows, tr("Библиотека"), "1", #selector(reopen), owner: self)
         NSApp.windowsMenu = windows
         return bar
     }

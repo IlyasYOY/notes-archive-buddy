@@ -501,7 +501,7 @@ def test_notebook_prompt_move_and_history(prepared, tmp_path):
     with pytest.raises(ValueError):
         lab.post("image", req, client="two")
     first = lab.post("model/preview", req)
-    assert first["instructions"] == remote.PROMPT
+    assert first["instructions"] == initial["default"] == ""
     new = lab.post(
         "settings",
         dict(action="book", revision=0, name="Словарь", color="clay", prompt="Учитывай ñ."),
@@ -520,7 +520,7 @@ def test_notebook_prompt_move_and_history(prepared, tmp_path):
         lab.post("model/confirm", dict(req, ticket=first["ticket"]))
     lab.send.assert_not_called()
     offer = lab.post("model/preview", req)
-    assert offer["instructions"].endswith("Учитывай ñ.")
+    assert offer["instructions"] == "Учитывай ñ."
     lab.post("model/confirm", dict(req, ticket=offer["ticket"]))
     assert lab.send.call_args.args[0]["instructions"].startswith(offer["instructions"])
     lab.post("settings", dict(action="default", prompt="Новый общий текст", revision=2))
@@ -545,7 +545,7 @@ def test_notebook_prompt_move_and_history(prepared, tmp_path):
     history = reopen("history", dict(req, access=saved["access"]))
     assert len(history["records"]) == 2
     assert {r["instructions"].splitlines()[0] for r in history["records"]} == {
-        remote.PROMPT.splitlines()[0],
+        "Учитывай ñ.",
         "Новый общий текст",
     }
     assert lab.send.call_count == 2
@@ -568,6 +568,27 @@ def test_library_excludes_unprocessed_frames_without_deleting_sources(prepared):
     assert not result["skipped"] and len(result["frames"]) == 1
     assert list(result["frames"][0]["pages"]) == ["right"]
     assert original.read_bytes() == b"legacy" and load(path) == session
+
+
+def test_optional_instructions(prepared):
+    lab = prepared
+    lib = lab.studio.library
+    assert lab.post("library")["default"] == ""
+    legacy = dict(lib.settings(), default=remote.LEGACY_PROMPT)
+    dump(lib.path, legacy)
+    assert lab.post("library")["default"] == ""
+    assert lab.post("model/preview", lab.req)["instructions"] == ""
+    assert load(lib.path) == legacy
+    custom = remote.LEGACY_PROMPT + " Keep dates."
+    lab.post("settings", dict(action="default", revision=0, prompt=custom))
+    assert Studio(lib.base).library.settings()["default"] == custom
+    assert lab.post("model/preview", lab.req)["instructions"] == custom
+    lab.post("settings", dict(action="default", revision=1, prompt="   "))
+    assert Studio(lib.base).library.settings()["default"] == ""
+    offer = lab.post("model/preview", lab.req)
+    assert offer["instructions"] == ""
+    lab.post("model/confirm", dict(lab.req, ticket=offer["ticket"]))
+    assert lab.send.call_args.args[0]["instructions"] == remote.METADATA
 
 
 def test_default_migration_and_options(lab):
@@ -599,7 +620,7 @@ def test_fast_and_effort_bound_to_ticket(prepared):
     ticket = lab.post("model/preview", req)["ticket"]
     lab.post(
         "settings",
-        dict(action="default", revision=0, prompt=remote.PROMPT, effort="none", fast=True),
+        dict(action="default", revision=0, prompt="", effort="none", fast=True),
     )
     with pytest.raises(ValueError):
         lab.post("model/confirm", dict(req, ticket=ticket))
@@ -613,7 +634,7 @@ def test_fast_and_effort_bound_to_ticket(prepared):
     assert fallback["usd"] == pytest.approx(0.00116)
     lab.post(
         "settings",
-        dict(action="default", revision=1, prompt=remote.PROMPT, effort="medium", fast=False),
+        dict(action="default", revision=1, prompt="", effort="medium", fast=False),
     )
     assert "ticket" in lab.post("model/preview", req)
 
@@ -627,7 +648,7 @@ def test_library_is_limited_to_manifest_and_prepared_pages(prepared, tmp_path):
     with pytest.raises(ValueError):
         lab.post("image", dict(lab.req, access=access, session="../outside"))
     with pytest.raises(ValueError):
-        lab.post("settings", dict(action="default", revision=0, prompt=" "))
+        lab.post("settings", dict(action="default", revision=0, prompt=None))
     with pytest.raises(ValueError):
         lab.post("settings", dict(action="default", revision=0, prompt="A" * 4001))
     (lab.folder / "left-thumb.jpg").unlink()

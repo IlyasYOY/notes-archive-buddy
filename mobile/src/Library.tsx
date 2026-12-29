@@ -1,3 +1,4 @@
+import { t } from './language';
 import { useLayoutEffect, useState } from 'react';
 import { WifiBadge, Wifi } from './Wifi';
 import { Carousel } from './Carousel';
@@ -66,12 +67,12 @@ export function Landing(props: Collection & Commands) {
         pointerEvents={home ? 'auto' : 'none'}
         importantForAccessibility={home ? 'auto' : 'no-hide-descendants'}
       >
-        <Header title="Тетради">
+        <Header title={t('Тетради')}>
           <WifiBadge wifi={wifi} inert={!home} />
-          <IconButton name="settings" label="Настройки" on={settings} inert={!home} />
+          <IconButton name="settings" label={t('Настройки')} on={settings} inert={!home} />
         </Header>
         {index.conflicts.length > 0 && (
-          <Btn label={'Проверить изменения · ' + index.conflicts.length} on={review} inert={!home} />
+          <Btn label={t('Проверить изменения · ') + index.conflicts.length} on={review} inert={!home} />
         )}
         <Carousel
           index={index}
@@ -86,7 +87,15 @@ export function Landing(props: Collection & Commands) {
           create={create}
         />
         <View style={{ alignItems: 'center', paddingTop: 6, paddingBottom: 16 }}>
-          <IconButton name="camera" id="nav-scan" label="Скан" floating primary on={scan} inert={!home} />
+          <IconButton
+            name="camera"
+            id="nav-scan"
+            label={t('Скан')}
+            floating
+            primary
+            on={scan}
+            inert={!home}
+          />
         </View>
       </View>
       {!home && (
@@ -144,35 +153,35 @@ function CollectionScreen({
     inBook = origin === 'book';
   const title =
     origin === 'recent'
-      ? 'Последние сканы'
+      ? t('Последние сканы')
       : trash
-        ? 'Корзина'
+        ? t('Корзина')
         : quick
-          ? 'Сканы'
+          ? t('Сканы')
           : inBook
-            ? (volume?.name ?? 'Тетради')
-            : 'Стопка';
+            ? (volume?.name ?? t('Тетради'))
+            : t('Стопка');
   const deletedBooks = trash && index.trashedBooks.length > 0;
   const toggle = (v: Filter) => changeFilter(filter === v ? null : v);
   const confirm = () =>
     Alert.alert(
-      'Очистить корзину?',
+      t('Очистить корзину?'),
       index.manualTrash
-        ? 'Тетради, листы и тексты из корзины будут удалены навсегда на обоих устройствах.'
-        : 'Все тетради, листы и тексты из корзины будут удалены навсегда.',
+        ? t('Тетради, листы и тексты из корзины будут удалены навсегда на обоих устройствах.')
+        : t('Все тетради, листы и тексты из корзины будут удалены навсегда.'),
       [
-        { text: 'Отмена', style: 'cancel' },
-        { text: 'Удалить всё', style: 'destructive', onPress: purge },
+        { text: t('Отмена'), style: 'cancel' },
+        { text: t('Удалить всё'), style: 'destructive', onPress: purge },
       ],
     );
   return (
     <>
       <Header title={title} back={close} inert={opening}>
         {trash && (ids.length > 0 || deletedBooks) && (
-          <IconButton name="trash" id="trash-clear" danger label="Очистить корзину" on={confirm} />
+          <IconButton name="trash" id="trash-clear" danger label={t('Очистить корзину')} on={confirm} />
         )}
-        {inBook && !!volume?.cover && <IconButton name="cover" label="Открыть обложку" on={openCover} />}
-        {inBook && <IconButton name="edit" label="Изменить тетрадь" on={edit} />}
+        {inBook && !!volume?.cover && <IconButton name="cover" label={t('Открыть обложку')} on={openCover} />}
+        {inBook && <IconButton name="edit" label={t('Изменить тетрадь')} on={edit} />}
       </Header>
       {deletedBooks && (
         <ScrollView
@@ -206,7 +215,7 @@ function CollectionScreen({
                 <IconButton
                   name="restore"
                   id={'restore-' + k}
-                  label={'Восстановить тетрадь ' + b.name}
+                  label={t('Восстановить тетрадь ') + b.name}
                   on={() => restoreBook(k)}
                 />
               </View>
@@ -229,7 +238,7 @@ function CollectionScreen({
                 name="pending"
                 id="filter-pending"
                 inert={opening}
-                label="Нераспознанное"
+                label={t('Нераспознанное')}
                 active={filter === 'pending'}
                 on={() => toggle('pending')}
               />
@@ -237,7 +246,7 @@ function CollectionScreen({
                 name="done"
                 id="filter-done"
                 inert={opening}
-                label="Распознано"
+                label={t('Распознано')}
                 active={filter === 'done'}
                 on={() => toggle('done')}
               />
@@ -251,12 +260,12 @@ function CollectionScreen({
             <Empty
               title={
                 trash
-                  ? 'Корзина пуста'
+                  ? t('Корзина пуста')
                   : quick
-                    ? 'Нет нераспознанных листов'
+                    ? t('Нет нераспознанных листов')
                     : inBook
-                      ? 'Пока нет листов'
-                      : 'Стопка разобрана'
+                      ? t('Пока нет листов')
+                      : t('Стопка разобрана')
               }
               text=""
             />

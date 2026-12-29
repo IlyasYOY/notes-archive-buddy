@@ -1,3 +1,4 @@
+import { t } from './language';
 import { useEffect, useRef, useState } from 'react';
 import { GestureResponderEvent, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import type { Library } from './archive';
@@ -13,7 +14,7 @@ export function Organizer({ index, shelf, back }: { index: Library; shelf: Shelf
   const { width } = useWindowDimensions();
   return (
     <>
-      <Header title="Тетради" back={back} />
+      <Header title={t('Тетради')} back={back} />
       <Grid key={width + index.books.join(',')} index={index} shelf={shelf} width={width} />
     </>
   );
@@ -33,10 +34,10 @@ function Grid({ index, shelf, width }: { index: Library; shelf: Shelf; width: nu
     labels.push({
       y: height,
       title: favorite
-        ? 'Избранные'
+        ? t('Избранные')
         : shelf.order.favorites.some((k) => visible.has(k))
-          ? 'Остальные'
-          : 'Все тетради',
+          ? t('Остальные')
+          : t('Все тетради'),
     });
     height += 44;
     ids.forEach((id, i) =>
@@ -151,11 +152,11 @@ function Grid({ index, shelf, width }: { index: Library; shelf: Shelf; width: nu
                 testID={'drag-' + id}
                 {...pan(slot)}
                 accessible
-                accessibilityLabel={'Переместить ' + name}
+                accessibilityLabel={t('Переместить ') + name}
                 accessibilityRole="adjustable"
                 accessibilityActions={[
-                  { name: 'increment', label: 'Вперёд' },
-                  { name: 'decrement', label: 'Назад' },
+                  { name: 'increment', label: t('Вперёд') },
+                  { name: 'decrement', label: t('Назад') },
                 ]}
                 onAccessibilityAction={(e) => {
                   const group = slots.filter((v) => v.favorite === favorite);
@@ -176,7 +177,7 @@ function Grid({ index, shelf, width }: { index: Library; shelf: Shelf; width: nu
                 <IconButton
                   name="star"
                   id={'favorite-' + id}
-                  label={(favorite ? 'Убрать из избранного ' : 'В избранное ') + name}
+                  label={(favorite ? t('Убрать из избранного ') : t('В избранное ')) + name}
                   active={favorite}
                   on={() => shelf.change(toggle(shelf.order, id))}
                 />

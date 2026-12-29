@@ -104,7 +104,7 @@ public class QueueTest {
         .getLaunchIntentForPackage(context.getPackageName())
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     );
-    assertTrue(phone.wait(Until.hasObject(By.pkg(context.getPackageName()).desc("Скан")), 15000));
+    assertTrue(phone.wait(Until.hasObject(By.pkg(context.getPackageName()).res("nav-scan")), 15000));
   }
 
   @Test

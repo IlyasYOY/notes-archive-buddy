@@ -69,7 +69,7 @@ struct ReadingBadge: View {
                         Text(mark.label).fontWeight(.semibold)
                         Text(detail).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         if mark == .partial {
-                            Button("Открыть текст") {
+                            Button(tr("Открыть текст")) {
                                 showing = false
                                 book.open(leaf, mode: .text)
                             }
@@ -137,8 +137,8 @@ struct SidebarActivity: View {
                         }
                         ActivityArc()
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(book.busy ?? "Распознавание")
-                            .help(book.busy ?? "Распознавание")
+                            .accessibilityLabel(book.busy ?? tr("Распознавание"))
+                            .help(book.busy ?? tr("Распознавание"))
                         if let queue = book.queue, queue.hasWaiting {
                             Spacer(minLength: 0)
                             Button { queue.stopRequested = true } label: {
@@ -148,11 +148,11 @@ struct SidebarActivity: View {
                             .buttonStyle(.plain)
                             .disabled(queue.stopRequested)
                             .opacity(queue.stopRequested ? 0.45 : 1)
-                            .accessibilityLabel("Остановить очередь")
+                            .accessibilityLabel(tr("Остановить очередь"))
                             #if NAB_TESTS
                                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { NativeTests.stopButton = $0 }
                             #endif
-                            .help("Остановить после текущего запроса")
+                            .help(tr("Остановить после текущего запроса"))
                         }
                     }.foregroundStyle(Color.pine)
                 }
@@ -164,12 +164,12 @@ struct SidebarActivity: View {
                         Image(systemName: "exclamationmark.triangle")
                             .foregroundStyle(Color.warn).frame(width: 32, height: 32)
                     }
-                    .buttonStyle(.plain).accessibilityLabel("Показать ошибку").help("Показать ошибку")
+                    .buttonStyle(.plain).accessibilityLabel(tr("Показать ошибку")).help(tr("Показать ошибку"))
                     .popover(isPresented: $details) {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text(book.problem ?? "").textSelection(.enabled)
+                            Text(tr(book.problem ?? "")).textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Button("Закрыть") {
+                            Button(tr("Закрыть")) {
                                 details = false
                                 book.problem = nil
                             }
@@ -178,7 +178,7 @@ struct SidebarActivity: View {
                 }
             case .success:
                 Image(systemName: "checkmark.circle").foregroundStyle(Color.pine)
-                    .accessibilityLabel(book.notice ?? "Готово").help(book.notice ?? "Готово")
+                    .accessibilityLabel(book.notice ?? tr("Готово")).help(book.notice ?? tr("Готово"))
             case .idle: EmptyView()
             }
         }

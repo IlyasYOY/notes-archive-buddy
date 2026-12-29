@@ -222,13 +222,13 @@ struct WifiButton: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(warning || state.unlinking ? Color.warn : Color.pine)
-        .accessibilityLabel("Синхронизация по Wi-Fi")
+        .accessibilityLabel(tr("Синхронизация по Wi-Fi"))
         #if NAB_TESTS
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { NativeTests.wifiButton = $0 }
         #endif
-        .accessibilityValue(state.unlinking ? "Ожидаем разрыва" : moving ? "Обмен" :
-            warning ? "Ошибка" : state.paired ? "Телефон связан" : "Связать телефон")
-        .help(state.paired ? "Синхронизация по Wi-Fi" : "Связать телефон")
+        .accessibilityValue(state.unlinking ? tr("Ожидаем разрыва") : moving ? tr("Обмен") :
+            warning ? tr("Ошибка") : state.paired ? tr("Телефон связан") : tr("Связать телефон"))
+        .help(state.paired ? tr("Синхронизация по Wi-Fi") : tr("Связать телефон"))
         .popover(isPresented: $details) {
             WifiDetails().environment(book)
         }
@@ -264,68 +264,70 @@ struct WifiDetails: View {
         VStack(alignment: .leading, spacing: 14) {
             if status.paired {
                 if status.unlinking {
-                    Label("Обмен остановлен", systemImage: "hourglass").font(.headline)
-                    Text("Ждём телефон для разрыва пары.").foregroundStyle(Color.dimmed)
-                    Button("Забыть только здесь", role: .destructive) {
+                    Label(tr("Обмен остановлен"), systemImage: "hourglass").font(.headline)
+                    Text(tr("Ждём телефон для разрыва пары.")).foregroundStyle(Color.dimmed)
+                    Button(tr("Забыть только здесь"), role: .destructive) {
                         localOnly = true
                         confirmForget = true
                     }
                 } else {
-                    Label("Синхронизация", systemImage: "wifi").font(.headline)
+                    Label(tr("Синхронизация"), systemImage: "wifi").font(.headline)
                     if status.last > 0 {
                         let date = Date(timeIntervalSince1970: Double(status.last) / 1000)
-                        Text("Последний обмен · \(date.formatted(date: .abbreviated, time: .shortened))")
+                        let style = Date.FormatStyle(date: .abbreviated, time: .shortened)
+                            .locale(UIString.shared.locale)
+                        Text(tr("Последний обмен · %@", date.formatted(style)))
                             .foregroundStyle(Color.dimmed)
                     } else {
-                        Text("Открой приложение на телефоне.").foregroundStyle(Color.dimmed)
+                        Text(tr("Открой приложение на телефоне.")).foregroundStyle(Color.dimmed)
                     }
-                    if !link.connected { Text("Подключи Mac к Wi-Fi.").foregroundStyle(Color.warn) }
+                    if !link.connected { Text(tr("Подключи Mac к Wi-Fi.")).foregroundStyle(Color.warn) }
                     HStack {
-                        Button("Обновить сейчас") { link.run("refresh", book) }
+                        Button(tr("Обновить сейчас")) { link.run("refresh", book) }
                             .disabled(!link.connected || link.working || status.busy)
                         Spacer()
-                        Button("Разорвать пару", role: .destructive) {
+                        Button(tr("Разорвать пару"), role: .destructive) {
                             localOnly = false
                             confirmForget = true
                         }.disabled(link.working)
                     }
                 }
             } else if !status.confirm.isEmpty {
-                Text("Сверь код с телефоном").font(.headline)
+                Text(tr("Сверь код с телефоном")).font(.headline)
                 Text(status.confirm.prefix(4) + " " + status.confirm.suffix(4))
                     .font(.system(size: 28, weight: .medium, design: .monospaced))
-                Text("Общий архив и корзина").foregroundStyle(Color.dimmed)
+                Text(tr("Общий архив и корзина")).foregroundStyle(Color.dimmed)
                 HStack {
-                    Button("Отмена") { link.run("cancel", book) }
+                    Button(tr("Отмена")) { link.run("cancel", book) }
                     Spacer()
-                    Button("Код совпадает") { link.run("confirm", book) }
+                    Button(tr("Код совпадает")) { link.run("confirm", book) }
                         .buttonStyle(.borderedProminent).disabled(link.working)
                 }
             } else if !status.invite.isEmpty, let image = Self.qr(status.invite) {
-                Text("Связать телефон").font(.headline).frame(maxWidth: .infinity)
+                Text(tr("Связать телефон")).font(.headline).frame(maxWidth: .infinity)
                 Image(decorative: image, scale: 1).interpolation(.none).resizable().scaledToFit()
                     .frame(width: 245, height: 245).padding(20).background(.white, in: RoundedRectangle(cornerRadius: 10))
-                    .frame(maxWidth: .infinity).accessibilityLabel("Одноразовый QR-код")
+                    .frame(maxWidth: .infinity).accessibilityLabel(tr("Одноразовый QR-код"))
             } else if link.working {
                 ProgressView().controlSize(.small)
             } else {
-                Button("Новый QR-код") { link.run("invite", book) }
+                Button(tr("Новый QR-код")) { link.run("invite", book) }
             }
             if !link.issue.isEmpty {
-                Text(link.issue).foregroundStyle(Color.warn)
+                Text(tr(link.issue)).foregroundStyle(Color.warn)
             } else if link.discoveryIssue {
-                Text("Автопоиск недоступен. Проверь доступ к локальной сети в настройках macOS.")
+                Text(tr("Автопоиск недоступен. Проверь доступ к локальной сети в настройках macOS."))
                     .foregroundStyle(Color.warn)
             }
         }
         .fixedSize(horizontal: false, vertical: true).padding(20).frame(width: 360)
-        .alert(localOnly ? "Забыть только здесь?" : "Разорвать пару?", isPresented: $confirmForget) {
-            Button("Отмена", role: .cancel) {}
-            Button(localOnly ? "Забыть" : "Разорвать", role: .destructive) {
+        .alert(localOnly ? tr("Забыть только здесь?") : tr("Разорвать пару?"), isPresented: $confirmForget) {
+            Button(tr("Отмена"), role: .cancel) {}
+            Button(localOnly ? tr("Забыть") : tr("Разорвать"), role: .destructive) {
                 link.run(localOnly ? "forget" : "unlink", book)
             }
         } message: {
-            Text(localOnly ? "На телефоне пару нужно будет удалить вручную." : "Оба архива сохранятся.")
+            Text(localOnly ? tr("На телефоне пару нужно будет удалить вручную.") : tr("Оба архива сохранятся."))
         }
     }
 }

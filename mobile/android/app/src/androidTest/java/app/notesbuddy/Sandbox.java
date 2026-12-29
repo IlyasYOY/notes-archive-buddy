@@ -33,6 +33,8 @@ class Sandbox {
     // A continuously animating status is not an idle-screen predicate.
     Configurator.getInstance().setWaitForIdleTimeout(250);
     store = new Store(context);
+    // Keep existing UI fixtures deterministic on hosts with different locale lists.
+    RecognitionService.testLocales = android.os.LocaleList.forLanguageTags("ru-RU");
     phone.wakeUp();
     phone.executeShellCommand("wm dismiss-keyguard");
     phone.setOrientationNatural();
@@ -45,6 +47,7 @@ class Sandbox {
   }
 
   void end() throws Exception {
+    RecognitionService.testLocales = null;
     RecognitionService.testNetwork = null;
     ArchiveModule.testApi = null;
     phone.setOrientationNatural();
