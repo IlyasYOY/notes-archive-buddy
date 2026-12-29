@@ -15,7 +15,10 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
   private final Store store;
   private final Vault vault;
   private final Vision vision;
-  private Promise picker;
+
+  private record Picker(int code, Promise reply, ImageExport image) {}
+
+  private Picker picker;
   private final ExecutorService mediaIo = Executors.newSingleThreadExecutor();
   private final ExecutorService transfers = Executors.newSingleThreadExecutor();
   private Uri export;
@@ -26,6 +29,12 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
       .emit("buddyArchive", true);
   };
   private static final int PICK = 4100;
+  static final int SAVE_IMAGE = PICK + 4;
+
+  boolean awaitingImage() {
+    return picker != null && picker.code() == SAVE_IMAGE;
+  }
+
   // Set only by in-process Android instrumentation. Never exposed over the bridge.
   static volatile java.util.function.BiFunction<File, String, String> testApi;
 
@@ -42,8 +51,9 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
     c.addActivityEventListener(
       new BaseActivityEventListener() {
         public void onActivityResult(Activity a, int code, int result, Intent data) {
-          if (code < PICK || code > PICK + 3 || picker == null) return;
-          Promise reply = picker;
+          if (picker == null || picker.code() != code) return;
+          Promise reply = picker.reply();
+          ImageExport image = picker.image();
           picker = null;
           if (result != Activity.RESULT_OK || data == null || data.getData() == null) {
             if (code == PICK + 3) Logbook.record(Logbook.Event.LOG_EXPORT, Logbook.Result.CANCEL);
@@ -51,6 +61,18 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
             return;
           }
           Uri uri = data.getData();
+          if (image != null) {
+            run(transfers, reply, () -> {
+              try {
+                image.write(getReactApplicationContext().getContentResolver(), uri);
+              } catch (IOException | SecurityException e) {
+                // The picker may have created a document or the user may have selected an existing one.
+                throw new IOException("Не удалось сохранить изображение. В выбранной папке мог остаться неполный файл.");
+              }
+              return true;
+            });
+            return;
+          }
           Logbook.Event event = new Logbook.Event[] {
             Logbook.Event.IMPORT,
             Logbook.Event.BACKUP,
@@ -321,34 +343,59 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
 
   @ReactMethod
   public void pick(int mode, Promise p) {
+    if (mode < 0 || mode > 3) {
+      p.reject("picker", "Не удалось открыть файлы");
+      return;
+    }
+    Intent request = new Intent(
+      mode == 1 || mode == 3 ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT
+    );
+    request.addCategory(Intent.CATEGORY_OPENABLE);
+    request.setType(
+      mode == 0 ? "image/*" : mode == 1 ? "application/zip" : mode == 3 ? "application/json" : "*/*"
+    );
+    if (mode == 3) request.putExtra(
+      Intent.EXTRA_TITLE,
+      "Notes-Logs-" + System.currentTimeMillis() + ".json"
+    );
+    if (mode == 0) request.putExtra(
+      Intent.EXTRA_MIME_TYPES,
+      new String[] { "image/jpeg", "image/png", "image/heic", "image/heif" }
+    );
+    if (mode == 1) request.putExtra(
+      Intent.EXTRA_TITLE,
+      "Notes-Archive-" + System.currentTimeMillis() + ".zip"
+    );
+    launch(request, PICK + mode, null, p);
+  }
+
+  @ReactMethod
+  public void imageFormat(String name, Promise p) {
+    run(mediaIo, p, () -> ImageExport.inspect(store, name).extension());
+  }
+
+  @ReactMethod
+  public void saveImage(String name, boolean original, Promise p) {
+    transfers.execute(() -> {
+      try {
+        ImageExport image = ImageExport.inspect(store, name);
+        launch(image.request(original), SAVE_IMAGE, image, p);
+      } catch (Exception | OutOfMemoryError e) {
+        p.reject("image", original ? "Оригинал недоступен" : "Скан недоступен");
+      }
+    });
+  }
+
+  private void launch(Intent request, int code, ImageExport image, Promise p) {
     UiThreadUtil.runOnUiThread(() -> {
       Activity a = getCurrentActivity();
       if (a == null || picker != null) {
         p.reject("busy", "Окно уже открыто");
         return;
       }
-      Intent request = new Intent(
-        mode == 1 || mode == 3 ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT
-      );
-      request.addCategory(Intent.CATEGORY_OPENABLE);
-      request.setType(
-        mode == 0 ? "image/*" : mode == 1 ? "application/zip" : mode == 3 ? "application/json" : "*/*"
-      );
-      if (mode == 3) request.putExtra(
-        Intent.EXTRA_TITLE,
-        "Notes-Logs-" + System.currentTimeMillis() + ".json"
-      );
-      if (mode == 0) request.putExtra(
-        Intent.EXTRA_MIME_TYPES,
-        new String[] { "image/jpeg", "image/png", "image/heic", "image/heif" }
-      );
-      if (mode == 1) request.putExtra(
-        Intent.EXTRA_TITLE,
-        "Notes-Archive-" + System.currentTimeMillis() + ".zip"
-      );
-      picker = p;
+      picker = new Picker(code, p, image);
       try {
-        a.startActivityForResult(request, PICK + mode);
+        a.startActivityForResult(request, code);
       } catch (Exception e) {
         picker = null;
         p.reject("picker", "Не удалось открыть файлы");

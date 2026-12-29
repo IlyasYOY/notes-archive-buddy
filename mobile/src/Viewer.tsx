@@ -1,11 +1,11 @@
 import { t } from './language';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, Clipboard, Modal, ScrollView, Text, View, StyleSheet } from 'react-native';
 import { Flight, useExpand } from './useExpand';
 import { Frame, Page, Historic, numberOf } from './archive';
 import { Sheet, State, SheetHandler, Source, ViewerDetails } from './Deck';
 import { IconButton } from './Icon';
-import { Header, Body, Field, Picture, styles as s, paper, ink } from './ui';
+import { Header, Body, Field, Picture, styles as s, paper, ink, native } from './ui';
 import { IssueCard } from './IssuePanel';
 import type { Explanation } from './issues';
 export type Mode = 'scan' | 'original' | 'text';
@@ -29,6 +29,8 @@ type ViewerProps = Source & {
   number: (n: string) => void;
   changeCover: () => void;
   restore: () => void;
+  busy: boolean;
+  save: (name: string, original: boolean) => void;
   copy: () => void;
 };
 export function Viewer({
@@ -54,11 +56,38 @@ export function Viewer({
   number,
   changeCover,
   restore,
+  busy,
+  save,
   copy,
 }: ViewerProps) {
   const [manual, setManual] = useState<string | null>(null);
   const motion = useExpand(flight);
   const current = mode === 'original' ? (frame.preview ?? frame.original) : page.image;
+  // A display preview can differ from the immutable original sent to the picker.
+  const source = mode === 'text' ? '' : mode === 'original' ? frame.original : page.image;
+  const [available, setAvailable] = useState('');
+  useEffect(() => {
+    setAvailable('');
+    if (!source || busy) return;
+    let live = true;
+    native.imageFormat(source).then(
+      () => live && setAvailable(source),
+      () => live && setAvailable(''),
+    );
+    return () => {
+      live = false;
+    };
+  }, [source, busy]);
+  const text = page.answer?.text;
+  const canExport = mode === 'text' ? !!text?.trim() : !!source && available === source;
+  function exportCurrent() {
+    if (busy || !canExport || flight.closing) return;
+    if (mode !== 'text') return save(source, mode === 'original');
+    if (text) {
+      Clipboard.setString(text);
+      copy();
+    }
+  }
   const n = numberOf(page);
   const active = state === 'sending' || state === 'waiting';
   return (
@@ -66,7 +95,7 @@ export function Viewer({
       <Animated.View
         style={[StyleSheet.absoluteFill, { backgroundColor: paper, opacity: motion.progress }]}
       />
-      <Animated.View style={[s.between, { paddingHorizontal: 6, opacity: motion.progress }]}>
+      <Animated.View style={[s.between, { paddingHorizontal: 6, gap: 0, opacity: motion.progress }]}>
         <IconButton name="back" label={t('Назад')} on={back} />
         <IconButton
           name="blank"
@@ -89,17 +118,21 @@ export function Viewer({
           on={() => setMode('text')}
           active={mode === 'text'}
         />
+        <IconButton
+          id="viewer-export"
+          name={mode === 'text' ? 'copy' : 'import'}
+          label={
+            mode === 'text'
+              ? t('Копировать распознанный текст')
+              : mode === 'original'
+                ? t('Сохранить оригинал')
+                : t('Сохранить скан')
+          }
+          disabled={busy || !canExport}
+          on={exportCurrent}
+        />
         {page.trash ? (
           <IconButton name="restore" label={t('Восстановить')} on={restore} />
-        ) : mode === 'text' && page.answer?.text ? (
-          <IconButton
-            name="copy"
-            label={t('Скопировать Markdown')}
-            on={() => {
-              Clipboard.setString(page.answer!.text);
-              copy();
-            }}
-          />
         ) : mode === 'text' && issue ? (
           <View style={{ width: 48 }} />
         ) : (
@@ -124,47 +157,35 @@ export function Viewer({
           ]}
         >
           {mode === 'text' ? (
-            <>
-              <ScrollView
-                style={{ flex: 1 }}
-                contentContainerStyle={{ padding: 14, gap: 12 }}
-                testID="raw-markdown"
-              >
-                {issue && (
-                  <IssueCard
-                    issue={issue}
-                    partial={state === 'partial'}
-                    settings={settings}
-                    retry={page.trash ? undefined : recognize}
-                  />
-                )}
-                {active && page.answer?.partial && (
-                  <Text style={s.sub}>{t('Идёт обработка. Показан предыдущий текст.')}</Text>
-                )}
-                <Text
-                  selectable
-                  style={{ color: ink, fontSize: 16, fontFamily: 'monospace', lineHeight: 24 }}
-                >
-                  {page.answer
-                    ? page.answer.text || (issue ? '' : t('Текста нет'))
-                    : active
-                      ? t('Распознаётся…')
-                      : state === 'error'
-                        ? ''
-                        : t('Лист ещё не распознан')}
-                </Text>
-              </ScrollView>
-              {page.trash && !!page.answer?.text && (
-                <IconButton
-                  name="copy"
-                  label={t('Скопировать Markdown')}
-                  on={() => {
-                    Clipboard.setString(page.answer!.text);
-                    copy();
-                  }}
+            <ScrollView
+              style={{ flex: 1 }}
+              contentContainerStyle={{ padding: 14, gap: 12 }}
+              testID="raw-markdown"
+            >
+              {issue && (
+                <IssueCard
+                  issue={issue}
+                  partial={state === 'partial'}
+                  settings={settings}
+                  retry={page.trash ? undefined : recognize}
                 />
               )}
-            </>
+              {active && page.answer?.partial && (
+                <Text style={s.sub}>{t('Идёт обработка. Показан предыдущий текст.')}</Text>
+              )}
+              <Text
+                selectable
+                style={{ color: ink, fontSize: 16, fontFamily: 'monospace', lineHeight: 24 }}
+              >
+                {page.answer
+                  ? page.answer.text || (issue ? '' : t('Текста нет'))
+                  : active
+                    ? t('Распознаётся…')
+                    : state === 'error'
+                      ? ''
+                      : t('Лист ещё не распознан')}
+              </Text>
+            </ScrollView>
           ) : (
             <Sheet
               full

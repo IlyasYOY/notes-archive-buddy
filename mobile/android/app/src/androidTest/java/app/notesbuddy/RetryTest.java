@@ -159,7 +159,7 @@ public class RetryTest extends Sandbox {
       assertEquals("Сбой сервиса", find("issue-title").getText());
       assertTrue(phone.hasObject(By.textContains("Первый фрагмент")));
       photo("failed-again");
-      tap("action-copy");
+      tap("viewer-export");
       assertEquals(1, calls.size());
       tap("issue-retry");
       assertTrue(phone.wait(Until.hasObject(By.textContains("Второй фрагмент")), 6000));
