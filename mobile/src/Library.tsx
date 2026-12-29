@@ -1,11 +1,12 @@
+import { useEffect, useState } from 'react';
 import { WifiBadge, Wifi } from './Wifi';
 import { Carousel } from './Carousel';
 import type { Filter, Previews } from './shelf';
 import type { Shelf } from './useShelf';
-import { Alert, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Library as Index } from './archive';
 import { IconButton } from './Icon';
-import { Btn, Empty, Header, styles as s, Picture, ink } from './ui';
+import { Btn, Empty, Header, styles as s, Picture, ink, paper } from './ui';
 import { Deck, SheetHandler, State } from './Deck';
 export type Location = 'shelf' | 'recent' | 'book' | 'stack' | 'trash' | 'quick';
 
@@ -39,51 +40,27 @@ type Commands = {
   organize: () => void;
   anchor: React.RefObject<View | null>;
 };
-export function Landing({
-  wifi,
-  covered,
-  origin,
-  index,
-  book,
-  ids,
-  top,
-  status,
-  act,
-  close,
-  settings,
-  create,
-  review,
-  bookOpen,
-  edit,
-  openCover,
-  scan,
-  filter,
-  canFilter,
-  changeFilter,
-  purge,
-  restoreBook,
-  shelf,
-  previews,
-  organize,
-  anchor,
-}: Collection & Commands) {
-  const { height } = useWindowDimensions();
-  const deck =
-    ids.length > 0 ? (
-      <Deck
-        key={origin + book + filter}
-        covered={covered}
-        ids={ids}
-        get={index.page}
-        status={status}
-        top={top}
-        act={act}
-        anchor={anchor}
-      />
-    ) : null;
-  if (origin === 'shelf')
-    return (
-      <>
+export function Landing(props: Collection & Commands) {
+  const { origin, index, wifi, settings, review, shelf, previews, bookOpen, organize, create, scan } = props;
+  const home = origin === 'shelf';
+  const [opening, setOpening] = useState(false);
+  useEffect(() => {
+    if (!opening) return;
+    // A missing or unreadable image must never block navigation.
+    const fallback = setTimeout(() => setOpening(false), 900);
+    return () => clearTimeout(fallback);
+  }, [opening]);
+  if (!home && origin !== 'stack' && origin !== 'recent') return <CollectionScreen {...props} />;
+
+  // Keep the measured covers for Back. On entry, reveal the whole screen
+  // together once the front scan (which may decode last) has its dimensions.
+  return (
+    <>
+      <View
+        style={{ flex: 1, opacity: home || opening ? 1 : 0 }}
+        pointerEvents={home ? 'auto' : 'none'}
+        importantForAccessibility={home ? 'auto' : 'no-hide-descendants'}
+      >
         <Header title="Тетради">
           <WifiBadge wifi={wifi} />
           <IconButton name="settings" label="Настройки" on={settings} />
@@ -95,15 +72,65 @@ export function Landing({
           index={index}
           shelf={shelf}
           previews={previews}
-          open={bookOpen}
+          open={(id) => {
+            if (id === 'stack' || id === 'recent') setOpening(true);
+            bookOpen(id);
+          }}
           organize={organize}
           create={create}
         />
         <View style={{ alignItems: 'center', paddingTop: 6, paddingBottom: 16 }}>
           <IconButton name="camera" id="nav-scan" label="Скан" floating primary on={scan} />
         </View>
-      </>
-    );
+      </View>
+      {!home && (
+        <View
+          style={[StyleSheet.absoluteFill, { backgroundColor: paper, opacity: opening ? 0 : 1 }]}
+          pointerEvents={opening ? 'none' : 'auto'}
+          importantForAccessibility={opening ? 'no-hide-descendants' : 'auto'}
+        >
+          <CollectionScreen {...props} ready={opening ? () => setOpening(false) : undefined} />
+        </View>
+      )}
+    </>
+  );
+}
+
+function CollectionScreen({
+  covered,
+  origin,
+  index,
+  book,
+  ids,
+  top,
+  status,
+  act,
+  close,
+  edit,
+  openCover,
+  filter,
+  canFilter,
+  changeFilter,
+  purge,
+  restoreBook,
+  anchor,
+  ready,
+}: Collection & Commands & { ready?: () => void }) {
+  const { height } = useWindowDimensions();
+  const deck =
+    ids.length > 0 ? (
+      <Deck
+        key={origin + book + filter}
+        covered={covered}
+        ready={ready}
+        ids={ids}
+        get={index.page}
+        status={status}
+        top={top}
+        act={act}
+        anchor={anchor}
+      />
+    ) : null;
   const volume = index.book(book);
   const trash = origin === 'trash',
     quick = origin === 'quick',

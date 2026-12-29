@@ -18,6 +18,8 @@ GROUPS = (
     "StackTest#emptyFilterOnReturn",
     "StackTest#previewPixels",
     "StackTest#responseOnShelf",
+    "CarouselTest#neighbours",
+    "CarouselTest#wideCollections",
     "CarouselTest#paperReturn",
     "CarouselTest#paperLayers",
     "RotationTest#seedRestart",
