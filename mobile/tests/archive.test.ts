@@ -184,10 +184,11 @@ test('late responses attach to the right version after correction, transfer, tra
   const doc = scan(),
     [id, sibling] = view(doc).ids;
   const p = view(doc).page(id);
-  const late = (d: Archive) => applyAnswer(d, id, p.version, p.image, response('late'));
+  const late = (d: Archive) => applyAnswer(d, id, p.version, p.image, response('NAB|42|page\nlate'));
   const corrected = late(patch(doc, { [id]: { image: image() } }));
   assert.equal(view(corrected).page(id).answer, null);
   assert.equal(history(corrected, id)[0].answer?.text, 'late');
+  assert.equal(history(corrected, id)[0].answer?.number, '');
   const split = late(addFrame(doc, view(doc).frame(p.frame).original, [image()], false, p.frame));
   const active = view(split).ids[0];
   assert.equal(view(split).page(active).answer, null);
@@ -202,6 +203,7 @@ test('late responses attach to the right version after correction, transfer, tra
   const restored = moveSheets(trash, [id, sibling], { trash: false }, 100);
   assert.deepEqual(view(restored).group('b-1'), [id, sibling]);
   assert.equal(view(restored).page(id).answer?.text, 'late');
+  assert.equal(numberOf(view(restored).page(id)), '');
   assert.equal(view(restored).page(id).version, p.version);
   assert.equal(view(moveSheets(restored, [id], { trash: true }, 120)).page(id).trashedAt, 120);
   assert.deepEqual(applyAnswer(doc, id, p.version, image(), response('wrong')), doc);
@@ -247,4 +249,58 @@ test('purging opposite halves in separate copies retires their common source and
     assert.deepEqual(merge(gone, doc), gone);
     assert.deepEqual(merge(empty(), gone), gone);
   }
+});
+
+test('only a complete page header can supply digits', () => {
+  for (const header of [
+    'NAB|12|cover',
+    'NAB|?|page',
+    'NAB|1234567|page',
+    'NAB|3.5|page',
+    'NAB|1|page ',
+    '12',
+  ]) {
+    assert.equal(response(header + '\nText').number, '');
+  }
+  assert.equal(response('NAB|123456|page\r\n<empty>').number, '123456');
+  assert.equal(response('NAB|007|page\nText').number, '007');
+  assert.equal(response('Notes\nNAB|8|page\nText').number, '');
+});
+
+test('a late header respects the requested notebook, cover, and synced answer', () => {
+  const doc = scan();
+  const [id] = view(doc).ids;
+  const p = view(doc).page(id);
+  const book = 'b-notes';
+  const moved = patch(doc, {
+    [book]: { name: 'Notes', color: '#345c53', prompt: '', cover: '' },
+    [id]: { book },
+  });
+  const answer = response('NAB|38|page\nText');
+  const late = (d: Archive, requested: string, candidate = answer) =>
+    view(applyAnswer(d, id, p.version, p.image, candidate, requested)).page(id);
+  assert.equal(numberOf(late(moved, book)), '38');
+  assert.equal(numberOf(late(moved, '')), '');
+  assert.equal(numberOf(late(patch(moved, { [book]: { cover: id } }), book)), '');
+  assert.equal(numberOf(late(moved, book, { ...answer, partial: true })), '');
+  assert.equal(numberOf(late(moved, book, { ...answer, cover: true })), '');
+  for (const number of ['004', '']) {
+    const synced = patch(doc, { [id]: { answer: { ...answer, number } } });
+    assert.equal(numberOf(late(synced, '')), number);
+  }
+});
+
+test('a hidden cover keeps its number reserved only in its own notebook', () => {
+  const doc = scan();
+  const [id, other] = view(doc).ids;
+  const p = view(doc).page(id);
+  const withCover = patch(doc, {
+    'b-notes': { name: 'Notes', color: '#345c53', prompt: '', cover: other },
+    [other]: { book: 'b-notes', manual: '7' },
+    [id]: { book: 'b-notes' },
+  });
+  const apply = (d: Archive) =>
+    numberOf(view(applyAnswer(d, id, p.version, p.image, response('NAB|007|page\nText'))).page(id));
+  assert.equal(apply(withCover), '');
+  assert.equal(apply(moveSheets(withCover, [id], { book: '' })), '007');
 });

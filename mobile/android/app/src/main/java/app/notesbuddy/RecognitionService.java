@@ -275,14 +275,13 @@ public final class RecognitionService extends Service {
     Store store,
     Requests q,
     Vault vault,
-    Requests.Attempt attempt,
-    BooleanSupplier stopped
+    Requests.Attempt attempt
   ) throws Exception {
     File temporary = attempt.turns == 0
       ? null
       : new File(context.getCacheDir(), "buddy-request-" + java.util.UUID.randomUUID() + ".png");
     try {
-      recognize(context, store, q, vault, attempt, temporary, stopped);
+      recognize(context, store, q, vault, attempt, temporary);
     } finally {
       if (temporary != null) temporary.delete();
     }
@@ -294,17 +293,14 @@ public final class RecognitionService extends Service {
     Requests q,
     Vault vault,
     Requests.Attempt attempt,
-    File temporary,
-    BooleanSupplier stopped
+    File temporary
   ) throws Exception {
     Vault.Reply reply = null;
     RecognitionIssue issue = null;
     long started = SystemClock.elapsedRealtime();
-    File f = null;
     var fake = ArchiveModule.testApi;
-    long generation = Vault.generation();
     try {
-      f = store.file(attempt.image);
+      File f = store.file(attempt.image);
       if (temporary != null) {
         rotate(f, attempt.turns, temporary);
         f = temporary;
@@ -334,29 +330,12 @@ public final class RecognitionService extends Service {
       issue != null ? issue.http : reply.status
     );
     try {
-      if (!q.finish(attempt, reply, issue)) return;
+      q.finish(attempt, reply, issue);
     } catch (Exception cannotSave) {
       Logbook.record(Logbook.Event.RESPONSE, Logbook.Result.FAILED);
       if (issue != null) throw cannotSave;
       q.finish(attempt, null, new RecognitionIssue(RecognitionIssue.Kind.SAVE, reply.status));
-      return;
     }
-    String number = null;
-    try {
-      // A mocked OCR transport must never fall through to a live Decisions call.
-      var decision = ArchiveModule.testDecision;
-      BooleanSupplier current = () ->
-        !stopped.getAsBoolean() && generation == Vault.generation() && q.mayDetect(attempt);
-      if (
-        (fake == null || decision != null) &&
-        PageNumber.isPage(reply.body) &&
-        online(context) &&
-        current.getAsBoolean()
-      ) number = vault.number(f, decision, current);
-    } catch (Exception | OutOfMemoryError ignored) {
-      // A refusal, missing permission or network error never pauses or retries OCR.
-    }
-    q.numberResult(attempt, number);
   }
 
   static boolean drain(Context c, BooleanSupplier stopped, boolean inService) {
@@ -365,9 +344,6 @@ public final class RecognitionService extends Service {
     try (Store store = new Store(c)) {
       Requests q = new Requests(store);
       recover(c, q);
-      // Exclusive ownership means no previous lookup can still be running.
-      // A transient write failure must not strand the saved OCR until restart.
-      q.releaseNumbers();
       Vault vault = new Vault(c);
       while (!stopped.getAsBoolean()) {
         if (q.pending() == 0 || !q.paused().isEmpty()) return true;
@@ -383,7 +359,7 @@ public final class RecognitionService extends Service {
         if (a == null) return true;
         changed();
         update(c, q);
-        execute(c, store, q, vault, a, stopped);
+        execute(c, store, q, vault, a);
         changed();
       }
       return q.pending() == 0;

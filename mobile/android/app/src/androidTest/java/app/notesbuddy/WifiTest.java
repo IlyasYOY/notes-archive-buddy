@@ -28,10 +28,6 @@ public class WifiTest extends Sandbox {
   public void setup() throws Exception {
     if (!physical) {
       begin();
-      ArchiveModule.testDecision = (file, body) -> {
-        calls.add(-1);
-        return null;
-      };
       return;
     }
     // A real phone must already be unlocked. Never dismiss its keyguard,
@@ -92,7 +88,6 @@ public class WifiTest extends Sandbox {
 
   @After
   public void teardown() throws Exception {
-    ArchiveModule.testDecision = null;
     if (!physical) end();
     else if (store != null) store.close();
   }

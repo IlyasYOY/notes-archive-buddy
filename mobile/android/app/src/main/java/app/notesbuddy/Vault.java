@@ -9,7 +9,6 @@ import java.io.*;
 import java.security.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.BooleanSupplier;
 import javax.crypto.*;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
@@ -26,8 +25,6 @@ final class Vault {
       // Do not let HTTP follow-ups resend a metered POST, even on Retry-After: 0.
       var sent = chain.request().tag(AtomicBoolean.class);
       if (sent == null || !sent.compareAndSet(false, true)) throw new IOException();
-      var current = chain.request().tag(BooleanSupplier.class);
-      if (current != null && !current.getAsBoolean()) throw new IOException();
       return chain.proceed(chain.request());
     })
     .followRedirects(false)
@@ -58,13 +55,6 @@ final class Vault {
     return context.getSharedPreferences("vault", 0).contains(ALIAS);
   }
 
-  // In-memory only. A restarted process never resumes a paid follow-up.
-  private static long generation;
-
-  static synchronized long generation() {
-    return generation;
-  }
-
   void save(String value) throws Exception {
     var edit = context.getSharedPreferences("vault", 0).edit();
     if (value.isEmpty()) edit.remove(ALIAS);
@@ -79,10 +69,7 @@ final class Vault {
           Base64.encodeToString(c.doFinal(value.getBytes("UTF-8")), 2)
       );
     }
-    synchronized (Vault.class) {
-      generation++;
-      if (!edit.commit()) throw new IOException("Ключ не сохранён");
-    }
+    if (!edit.commit()) throw new IOException("Ключ не сохранён");
   }
 
   private String secret() throws Exception {
@@ -102,12 +89,6 @@ final class Vault {
       this.status = status;
       this.body = body;
     }
-  }
-
-  // PageNumber checks nesting depth before the first recursive JSON parse.
-  static Reply readDecision(Response r) throws IOException {
-    if (!r.isSuccessful() || r.body() == null || r.body().source().request(32001)) throw new IOException();
-    return new Reply(r.code(), r.body().string());
   }
 
   static Reply read(Response r) throws IOException {
@@ -145,14 +126,7 @@ final class Vault {
           .put("content", new JSONArray().put(imagePart(image).put("detail", "original")))
       )
     );
-    return post(body.toString(), null);
-  }
-
-  String number(File image, java.util.function.BiFunction<File, String, String> fake, BooleanSupplier current)
-    throws JSONException {
-    var body = PageNumber.request(imagePart(image)).toString();
-    if (!current.getAsBoolean()) return null;
-    return PageNumber.parse(fake == null ? post(body, current).body : fake.apply(image, body));
+    return post(body.toString());
   }
 
   private static JSONObject imagePart(File image) throws JSONException {
@@ -172,8 +146,7 @@ final class Vault {
       );
   }
 
-  private Reply post(String body, BooleanSupplier current) {
-    boolean decision = current != null;
+  private Reply post(String body) {
     String secret;
     try {
       secret = secret();
@@ -183,15 +156,13 @@ final class Vault {
     var sent = new AtomicBoolean();
     Request request = new Request.Builder()
       .tag(AtomicBoolean.class, sent)
-      .tag(BooleanSupplier.class, current)
-      .url(decision ? "https://api.openai.com/v1/decisions" : "https://api.openai.com/v1/responses")
+      .url("https://api.openai.com/v1/responses")
       .header("Authorization", "Bearer " + secret)
       .post(RequestBody.create(MediaType.get("application/json"), body))
       .build();
     var call = HTTP.newCall(request);
-    if (decision) call.timeout().timeout(10, TimeUnit.SECONDS);
     try (Response r = call.execute()) {
-      return decision ? readDecision(r) : read(r);
+      return read(r);
     } catch (IOException e) {
       throw new RecognitionIssue(
         !sent.get() ? Kind.CONNECT : e instanceof InterruptedIOException ? Kind.TIMEOUT : Kind.UNCONFIRMED

@@ -81,7 +81,7 @@ test('rotate preserves errors and active jobs and only affects future explicit r
   assert.equal(first.turns, 0);
   assert.deepEqual(requests(d, idle, [page])[0], { ...first, turns: 1 });
 });
-test('book in bin keeps cover, suppresses requests and preserves late replies and numbers', () => {
+test('book in bin keeps cover and late text but cannot acquire a new number', () => {
   const { doc, cover, page, other } = example();
   const old = view(doc).page(page);
   const trashed = setBookTrash(doc, id, true, 500);
@@ -109,7 +109,7 @@ test('book in bin keeps cover, suppresses requests and preserves late replies an
   assert.deepEqual(b.books, [id]);
   assert.deepEqual(b.group(id), [page]);
   assert.equal(b.cover(cover), true);
-  assert.equal(numberOf(b.page(page)), '47');
+  assert.equal(numberOf(b.page(page)), '');
   assert.equal(b.page(page).answer?.text, answer.text);
   assert.equal(b.page(page).trashedAt, 0);
   assert.equal(b.bundled.size, 0);

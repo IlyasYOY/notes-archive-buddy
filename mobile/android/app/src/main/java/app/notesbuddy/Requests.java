@@ -41,7 +41,8 @@ final class Requests {
         "ALTER TABLE queue ADD COLUMN turns INTEGER NOT NULL DEFAULT 0 CHECK(turns BETWEEN 0 AND 3)"
       );
     }
-    // NULL identifies pre-feature jobs. Never add a paid call to an old request.
+    // NULL permits the OCR header (original client and current client). A non-NULL
+    // value accepts only a saved separate result, never a header from that era.
     try (var schema = db.rawQuery("SELECT * FROM queue LIMIT 0", null)) {
       if (schema.getColumnIndex("find_number") < 0) {
         db.execSQL("ALTER TABLE queue ADD COLUMN find_number INTEGER CHECK(find_number IN (0,1))");
@@ -59,6 +60,12 @@ final class Requests {
       "CREATE TABLE IF NOT EXISTS progress (id INTEGER PRIMARY KEY, total INTEGER DEFAULT 0, done INTEGER DEFAULT 0, paused TEXT DEFAULT '', resumed INTEGER DEFAULT 0)"
     );
     db.execSQL("INSERT OR IGNORE INTO progress(id) VALUES(1)");
+    // Old builds saved the OCR body before entering this stage. Publish it
+    // once, even offline, without resending OCR or starting a second request.
+    db.execSQL(
+      "UPDATE queue SET state='received',find_number=COALESCE(find_number,0) WHERE state='numbering'"
+    );
+    db.execSQL("UPDATE progress SET done=done+changes() WHERE id=1 AND changes()>0");
     // Additive migration. A 0.1.12 job has no reliable start time or status.
     db.execSQL(
       "CREATE TABLE IF NOT EXISTS diagnostics (attempt TEXT PRIMARY KEY, page TEXT NOT NULL, version TEXT NOT NULL, started INTEGER, model TEXT NOT NULL, kind TEXT, http INTEGER, code TEXT, reply TEXT)"
@@ -103,7 +110,7 @@ final class Requests {
   }
 
   int pending() {
-    return (int) count("SELECT count(*) FROM queue WHERE state IN ('waiting','sending','numbering')");
+    return (int) count("SELECT count(*) FROM queue WHERE state IN ('waiting','sending')");
   }
 
   String paused() {
@@ -123,8 +130,6 @@ final class Requests {
 
   void recover(long userStoppedAt) throws Exception {
     transaction(() -> {
-      // The OCR receipt is already durable. Never replay an interrupted decision.
-      completeNumbers(null, null);
       int lost = (int) count("SELECT count(*) FROM queue WHERE state='sending'");
       if (lost > 0) {
         db.execSQL(
@@ -164,7 +169,7 @@ final class Requests {
     }
     // Invalidate in-flight numbers on a move, a manual edit (including
     // clearing), a changed scan, a cover selection or trash, even if undone.
-    try (var jobs = db.rawQuery("SELECT attempt,page,number_book FROM queue WHERE find_number=1", null)) {
+    try (var jobs = db.rawQuery("SELECT attempt,page,number_book FROM queue WHERE " + TRACK_NUMBER, null)) {
       while (jobs.moveToNext()) {
         if (!jobs.getString(2).equals(eligible.get(jobs.getString(1)))) {
           db.execSQL(
@@ -174,12 +179,16 @@ final class Requests {
         }
       }
     }
-    db.execSQL("UPDATE queue SET find_number=0,detected=NULL WHERE find_number=1 AND NOT " + ELIGIBLE);
+    db.execSQL("UPDATE queue SET find_number=0,detected=NULL WHERE " + TRACK_NUMBER + " AND NOT " + ELIGIBLE);
     reconcile();
     db.execSQL(
       "DELETE FROM diagnostics WHERE NOT EXISTS(SELECT 1 FROM targets t WHERE t.page=diagnostics.page)"
     );
   }
+
+  // Original single-request jobs have no notebook snapshot.
+  private static final String TRACK_NUMBER =
+    "number_book IS NOT NULL AND (find_number IS NULL OR detected IS NOT NULL)";
 
   private static final String ELIGIBLE =
     "EXISTS(SELECT 1 FROM targets t WHERE t.page=queue.page AND t.version=queue.version AND t.image=queue.image AND t.active=1 AND t.ready!=1)";
@@ -242,7 +251,8 @@ final class Requests {
             opts.getString("model"),
             opts.toString(),
             row.optInt("turns", 0),
-            row.has("findNumber") ? (row.getBoolean("findNumber") ? 1 : 0) : null,
+            // Old bridge payloads used findNumber for a separate lookup.
+            !row.has("findNumber") && row.optBoolean("allowNumber", true) ? null : 0,
             row.optString("book"),
           }
         );
@@ -273,7 +283,7 @@ final class Requests {
   Attempt take() throws Exception {
     return transaction(() -> {
       if (
-        !paused().isEmpty() || count("SELECT count(*) FROM queue WHERE state IN ('sending','numbering')") != 0
+        !paused().isEmpty() || count("SELECT count(*) FROM queue WHERE state='sending'") != 0
       ) return null;
       try (
         var row = db.rawQuery(
@@ -305,20 +315,15 @@ final class Requests {
     });
   }
 
-  boolean finish(Attempt a, Vault.Reply reply, RecognitionIssue issue) throws Exception {
-    return transaction(() -> {
-      if (count("SELECT count(*) FROM queue WHERE attempt=? AND state='sending'", a.id) == 0) return false;
+  void finish(Attempt a, Vault.Reply reply, RecognitionIssue issue) throws Exception {
+    transaction(() -> {
+      if (count("SELECT count(*) FROM queue WHERE attempt=? AND state='sending'", a.id) == 0) return null;
       if (issue == null) {
         db.execSQL("INSERT INTO answers VALUES(?,?)", new Object[] { a.id, reply.body });
         db.execSQL(
           "UPDATE diagnostics SET http=NULLIF(?,0) WHERE attempt=?",
           new Object[] { reply.status, a.id }
         );
-        db.execSQL(
-          "UPDATE queue SET options='',state='numbering' WHERE attempt=? AND find_number=1",
-          new Object[] { a.id }
-        );
-        if (count("SELECT changes()") == 1) return true;
       } else {
         record(a.id, issue, null);
         if (issue.pause()) pause("key");
@@ -329,46 +334,6 @@ final class Requests {
       );
       db.execSQL("UPDATE progress SET done=done+1 WHERE id=1");
       reconcile();
-      return false;
-    });
-  }
-
-  // Only a still-pending decision can publish its result. Stop and crash
-  // recovery release the same receipt without accepting a late number.
-  private void completeNumbers(String id, String number) {
-    if (number != null) db.execSQL(
-      "UPDATE queue SET detected=? WHERE state='numbering' AND find_number=1 AND attempt=?",
-      new Object[] { number, id }
-    );
-    db.execSQL(
-      "UPDATE queue SET state='received' WHERE state='numbering' AND (? IS NULL OR attempt=?)",
-      new Object[] { id, id }
-    );
-    long done = count("SELECT changes()");
-    if (done > 0) db.execSQL("UPDATE progress SET done=done+? WHERE id=1", new Object[] { done });
-  }
-
-  boolean mayDetect(Attempt a) {
-    return (
-      count("SELECT count(*) FROM queue WHERE attempt=? AND state='numbering' AND find_number=1", a.id) == 1
-    );
-  }
-
-  void numberResult(Attempt a, String number) throws Exception {
-    try {
-      transaction(() -> {
-        completeNumbers(a.id, number);
-        return null;
-      });
-    } catch (android.database.sqlite.SQLiteException failure) {
-      if (number == null) throw failure;
-      releaseNumbers();
-    }
-  }
-
-  void releaseNumbers() throws Exception {
-    transaction(() -> {
-      completeNumbers(null, null);
       return null;
     });
   }
@@ -376,8 +341,8 @@ final class Requests {
   void stop() throws Exception {
     transaction(() -> {
       db.delete("queue", "state='waiting'", null);
-      db.execSQL("UPDATE queue SET find_number=0 WHERE state='sending' AND find_number=1");
-      completeNumbers(null, null);
+      // Keep the active OCR text, but decline its optional number on Stop.
+      db.execSQL("UPDATE queue SET find_number=0 WHERE state='sending' AND find_number IS NULL");
       db.execSQL("UPDATE progress SET total=done+?,paused='' WHERE id=1", new Object[] { pending() });
       return null;
     });
@@ -409,7 +374,7 @@ final class Requests {
   void discard(String page) {
     int waiting = (int) count("SELECT count(*) FROM queue WHERE page=? AND state='waiting'", page);
     int sending = (int) count(
-      "SELECT count(*) FROM queue WHERE page=? AND state IN ('sending','numbering')",
+      "SELECT count(*) FROM queue WHERE page=? AND state='sending'",
       page
     );
     db.delete("answers", "attempt IN (SELECT attempt FROM queue WHERE page=?)", new String[] { page });
@@ -435,7 +400,7 @@ final class Requests {
       JSONArray rows = new JSONArray();
       try (
         var c = db.rawQuery(
-          "SELECT attempt,page,version,image,model,CASE WHEN state='numbering' THEN 'sending' ELSE state END AS state,message FROM queue ORDER BY seq",
+          "SELECT attempt,page,version,image,model,state,message FROM queue ORDER BY seq",
           null
         )
       ) {
@@ -447,7 +412,7 @@ final class Requests {
       }
       try (
         var c = db.rawQuery(
-          "SELECT a.attempt,a.body,q.find_number,q.detected FROM answers a JOIN queue q ON q.attempt=a.attempt WHERE q.state='received' ORDER BY a.rowid LIMIT 1",
+          "SELECT a.attempt,a.body,q.find_number,q.detected,q.number_book FROM answers a JOIN queue q ON q.attempt=a.attempt WHERE q.state='received' ORDER BY a.rowid LIMIT 1",
           null
         )
       ) {
@@ -458,6 +423,7 @@ final class Requests {
             .put("body", c.getString(1))
             .put("separate", !c.isNull(2))
             .put("detected", c.getString(3))
+            .put("book", c.getString(4))
         );
       }
       JSONArray diagnostics = new JSONArray();

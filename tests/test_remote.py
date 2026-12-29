@@ -823,3 +823,17 @@ def test_meta_header_is_not_markdown(header, cover):
     record = remote.response_text(answer(header + "\n## 23.10"), LUNA)
     assert record["pageNumber"] is None and record["coverHint"] == cover
     assert record["text"] == "## 23.10"
+
+
+@pytest.mark.parametrize(
+    ("raw", "status", "number"),
+    [
+        ("NAB|0038|page\r\n<empty>", "completed", "0038"),
+        ("NAB|38|cover\nNotes", "completed", None),
+        ("NAB|38|page\nNotes", "incomplete", None),
+        ("NAB|38|page\n  ", "completed", None),
+        ("NAB|38|page \nNotes", "completed", None),
+    ],
+)
+def test_page_number_requires_complete_page(raw, status, number):
+    assert remote.response_text(answer(raw, status), LUNA)["pageNumber"] == number
