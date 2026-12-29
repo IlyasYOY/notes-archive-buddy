@@ -333,24 +333,34 @@ public class MotionTest extends Sandbox {
     }
     hint(b, -1, 0, false);
 
-    start = SystemClock.uptimeMillis();
+    verticalHints(b, false);
+    SystemClock.sleep(500);
+    expect("deck-top", 1);
+    tap("deck-top");
+    SystemClock.sleep(400);
+    verticalHints(find("viewer-image").getVisibleBounds(), true);
+    assertTrue(find("mode-scan").isSelected());
+    assertFalse(phone.hasObject(By.res("action-close")));
+    assertTrue(calls.isEmpty());
+    assertEquals(0, count("SELECT count(*) FROM targets WHERE trashed>0"));
+  }
+
+  private void verticalHints(Rect b, boolean visible) {
+    long start = SystemClock.uptimeMillis();
     touch(b, start, MotionEvent.ACTION_DOWN, 0);
     try {
       // Both distances pass their thresholds, but the diagonal locks vertically.
       touch(b, start, MotionEvent.ACTION_MOVE, .35f, -.35f);
-      hint(b, 0, 1, true);
+      hint(b, 0, 1, visible);
       hint(b, -1, 0, false);
       touch(b, start, MotionEvent.ACTION_MOVE, .35f);
       hint(b, 0, 1, false);
-      hint(b, 0, -1, true);
+      hint(b, 0, -1, visible);
       touch(b, start, MotionEvent.ACTION_MOVE, 0);
       hint(b, 0, -1, false);
     } finally {
       touch(b, start, MotionEvent.ACTION_UP, 0);
     }
-    expect("deck-top", 1);
-    assertTrue(calls.isEmpty());
-    assertEquals(0, count("SELECT count(*) FROM targets WHERE trashed>0"));
   }
 
   @Test
