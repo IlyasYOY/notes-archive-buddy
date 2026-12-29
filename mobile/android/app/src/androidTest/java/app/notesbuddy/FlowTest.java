@@ -148,12 +148,13 @@ public class FlowTest {
       ? "app.notesbuddy"
       : "app.notesbuddy.preview";
     phone.executeShellCommand("am start -W -n " + pkg + "/app.notesbuddy.MainActivity");
-    waitFor(By.pkg(pkg).desc("Скан"));
-    // Starting from the old APK is supported. Opening the previous archive
-    // in the upgraded package is read-only apart from the app migration.
-    boolean modern = phone.hasObject(By.res("nav-scan"));
+    // The original Russian-only APK predates stable navigation IDs.
+    BySelector scan = By.pkg(pkg).res("nav-scan");
+    boolean modern = phone.wait(Until.hasObject(scan), 16000);
+    if (!modern) waitFor(By.pkg(pkg).desc("Скан"));
     if ("seed".equals(mode)) {
-      click("Скан");
+      if (modern) waitFor(scan.enabled(true)).click();
+      else click("Скан");
       UiObject2 permission = phone.wait(
         Until.findObject(
           By.res(
@@ -198,6 +199,6 @@ public class FlowTest {
       click("Скан");
       waitFor(By.desc("Распознать"));
     }
-    assertEquals(0, phone.findObjects(By.text("Ошибка")).size());
+    assertFalse(phone.hasObject(By.text(java.util.regex.Pattern.compile("Ошибка|Error"))));
   }
 }

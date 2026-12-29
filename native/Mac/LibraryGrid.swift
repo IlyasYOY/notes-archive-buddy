@@ -18,9 +18,9 @@ struct LibraryGrid: View {
             if !pages.isEmpty || trash {
                 ZStack {
                     if book.canFilter && (book.selection.isEmpty || width >= 680) {
-                        Picker("Фильтр", selection: Binding(get: { book.filter }, set: { book.setFilter($0) })) {
+                        Picker(tr("Фильтр"), selection: Binding(get: { book.filter }, set: { book.setFilter($0) })) {
                             ForEach(LeafFilter.allCases, id: \.self) { filter in
-                                Text(filter.rawValue).tag(filter)
+                                Text(tr(filter.rawValue)).tag(filter)
                             }
                         }
                         .labelsHidden().pickerStyle(.segmented).frame(width: 276)
@@ -43,7 +43,7 @@ struct LibraryGrid: View {
                                     BookIcon(color: item.color, edge: 34)
                                     Text(item.name).lineLimit(1)
                                     Spacer()
-                                    Button("Восстановить") { book.changeTrash(book: id) }
+                                    Button(tr("Восстановить")) { book.changeTrash(book: id) }
                                         .disabled(!book.canActivate)
                                 }.padding(.horizontal, 22).padding(.vertical, 6)
                             }
@@ -118,7 +118,7 @@ private struct LeafCard: View {
         .accessibilityLabel(showBook ? "\(leaf.title), \(name)" : leaf.title)
         .accessibilityValue(mark.label)
         .accessibilityAddTraits(chosen ? .isSelected : [])
-        .accessibilityAction(named: chosen ? "Снять выделение" : "Выбрать лист") {
+        .accessibilityAction(named: chosen ? tr("Снять выделение") : tr("Выбрать лист")) {
             book.click(leaf, modifiers: .command)
         }
         .overlay(alignment: .topTrailing) {
@@ -138,15 +138,15 @@ private struct LeafCard: View {
                         .padding(7).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(chosen ? "Снять выделение" : "Выбрать лист")
-                .accessibilityLabel(chosen ? "Снять выделение" : "Выбрать лист")
+                .help(chosen ? tr("Снять выделение") : tr("Выбрать лист"))
+                .accessibilityLabel(chosen ? tr("Снять выделение") : tr("Выбрать лист"))
             }
         }
         .onHover { hovering = $0 }
         .contextMenu {
             let group = chosen ? book.selected : [leaf]
-            Button("Открыть лист") { book.open(leaf) }
-            Button(chosen ? "Снять выделение" : "Выбрать лист") { book.click(leaf, modifiers: .command) }
+            Button(tr("Открыть лист")) { book.open(leaf) }
+            Button(chosen ? tr("Снять выделение") : tr("Выбрать лист")) { book.click(leaf, modifiers: .command) }
             Divider()
             PageActions(leaves: group)
         }
@@ -164,7 +164,7 @@ struct DestinationMenu: View {
             }
         }
         if !book.books.isEmpty { Divider() }
-        Button("Новая тетрадь…") { book.dialog = .book(nil, moving: leaves) }
+        Button(tr("Новая тетрадь…")) { book.dialog = .book(nil, moving: leaves) }
     }
 }
 
@@ -176,27 +176,27 @@ struct PageActions: View {
         if let leaf = leaves.first {
             Group {
                 if leaf.info.trashed {
-                    Button("Восстановить") { book.edit("trash", leaves, fields: ["remove": false]) }
+                    Button(tr("Восстановить")) { book.edit("trash", leaves, fields: ["remove": false]) }
                 } else if leaf.info.cover {
-                    Button("Вернуть обложку в тетрадь") { book.edit("uncover", [leaf]) }
+                    Button(tr("Вернуть обложку в тетрадь")) { book.edit("uncover", [leaf]) }
                 } else {
-                    Menu("Перенести в") { DestinationMenu(leaves: leaves) }
+                    Menu(tr("Перенести в")) { DestinationMenu(leaves: leaves) }
                     if leaves.count == 1 {
-                        Button("Номер листа…") { book.dialog = .number(leaf) }
+                        Button(tr("Номер листа…")) { book.dialog = .number(leaf) }
                         if leaf.info.book != Shelf.inbox {
-                            Button("Сделать обложкой") { book.edit("cover", [leaf]) }
+                            Button(tr("Сделать обложкой")) { book.edit("cover", [leaf]) }
                         }
                     }
                     if !ReadingPlan.eligible(leaves, batch: leaves.count > 1).isEmpty {
-                        Button("Распознать…") { book.dialog = .recognize(leaves, leaves.count > 1) }
+                        Button(tr("Распознать…")) { book.dialog = .recognize(leaves, leaves.count > 1) }
                     }
                     Divider()
-                    Button("В корзину") { book.edit("trash", leaves, fields: ["remove": true]) }
+                    Button(tr("В корзину")) { book.edit("trash", leaves, fields: ["remove": true]) }
                 }
             }.disabled(!book.canActivate)
             if leaves.count == 1 && leaf.frame.history > 0 {
                 Divider()
-                Button("История разделений…") { book.dialog = .versions(leaf) }
+                Button(tr("История разделений…")) { book.dialog = .versions(leaf) }
                     .disabled(book.queue != nil)
             }
         }
@@ -210,13 +210,13 @@ private struct SelectionBar: View {
         let chosen = book.selected
         let all = chosen.count == book.pages.count
         HStack(spacing: 4) {
-            Tool(all ? "Снять выделение" : "Выбрать все  ⌘A", all ? "checkmark.square.fill" : "square") {
+            Tool(all ? tr("Снять выделение") : tr("Выбрать все  ⌘A"), all ? "checkmark.square.fill" : "square") {
                 if all { book.clearSelection() } else { book.selectAll() }
             }
             Spacer(minLength: 1)
             Group {
                 if book.shelf == Shelf.trash {
-                    Tool("Восстановить", "arrow.uturn.backward") {
+                    Tool(tr("Восстановить"), "arrow.uturn.backward") {
                         book.edit("trash", chosen, fields: ["remove": false])
                     }
                 } else {
@@ -226,13 +226,13 @@ private struct SelectionBar: View {
                         Image(systemName: "folder").font(.system(size: 16)).frame(width: 30, height: 32)
                     }
                     .fixedSize().menuStyle(.borderlessButton).menuIndicator(.hidden)
-                    .accessibilityLabel("Перенести").help("Перенести")
-                    Tool("Распознать", "text.viewfinder") { book.dialog = .recognize(chosen, true) }
+                    .accessibilityLabel(tr("Перенести")).help(tr("Перенести"))
+                    Tool(tr("Распознать"), "text.viewfinder") { book.dialog = .recognize(chosen, true) }
                         .disabled(ReadingPlan.eligible(chosen, batch: true).isEmpty)
-                    Tool("В корзину", "trash") { book.edit("trash", chosen, fields: ["remove": true]) }
+                    Tool(tr("В корзину"), "trash") { book.edit("trash", chosen, fields: ["remove": true]) }
                 }
             }.disabled(chosen.isEmpty || !book.canActivate)
-            Tool("Снять выделение  Esc", "xmark", action: book.clearSelection)
+            Tool(tr("Снять выделение  Esc"), "xmark", action: book.clearSelection)
         }
     }
 }
@@ -245,23 +245,23 @@ private struct EmptyShelf: View {
         VStack(spacing: 12) {
             if book.shelf == Shelf.trash {
                 Image(systemName: "trash").font(.largeTitle).foregroundStyle(Color.dimmed)
-                Text("Корзина пуста").font(.title3.weight(.medium))
-                Text("Удалённые листы можно будет восстановить.").foregroundStyle(Color.dimmed)
+                Text(tr("Корзина пуста")).font(.title3.weight(.medium))
+                Text(tr("Удалённые листы можно будет восстановить.")).foregroundStyle(Color.dimmed)
             } else if book.isBook {
                 if let cover = library.covers[book.shelf] {
                     Button {
                         book.open(cover)
                     } label: {
                         Thumbnail(leaf: cover).frame(width: 105, height: 136)
-                    }.buttonStyle(.plain).help("Открыть обложку")
+                    }.buttonStyle(.plain).help(tr("Открыть обложку"))
                 } else {
                     BookIcon(color: library.archive.books[book.shelf]?.color ?? "moss", edge: 66)
                 }
-                Text("В тетради пока нет листов").font(.title3.weight(.medium))
-                Text("Новые сканы попадают в «Стопку». Оттуда их можно перенести в эту тетрадь.")
+                Text(tr("В тетради пока нет листов")).font(.title3.weight(.medium))
+                Text(tr("Новые сканы попадают в «Стопку». Оттуда их можно перенести в эту тетрадь."))
                     .foregroundStyle(Color.dimmed).frame(maxWidth: 320)
                 if library.count(Shelf.inbox) > 0 {
-                    Button("Открыть стопку") { book.go(Shelf.inbox) }.controlSize(.large)
+                    Button(tr("Открыть стопку")) { book.go(Shelf.inbox) }.controlSize(.large)
                 }
             }
         }
@@ -277,17 +277,17 @@ private struct TrashTools: View {
         HStack {
             Spacer()
             if compact {
-                Tool("Очистить корзину…", "trash.slash") { clear = true }
+                Tool(tr("Очистить корзину…"), "trash.slash") { clear = true }
             } else {
-                Button("Очистить корзину…", role: .destructive) { clear = true }
+                Button(tr("Очистить корзину…"), role: .destructive) { clear = true }
             }
         }
         .disabled(!book.canActivate)
-        .alert("Очистить корзину?", isPresented: $clear) {
-            Button("Отмена", role: .cancel) {}
-            Button("Удалить навсегда", role: .destructive) { book.changeTrash() }
+        .alert(tr("Очистить корзину?"), isPresented: $clear) {
+            Button(tr("Отмена"), role: .cancel) {}
+            Button(tr("Удалить навсегда"), role: .destructive) { book.changeTrash() }
         } message: {
-            Text("Тетради, листы и тексты из корзины будут удалены безвозвратно. При синхронизации они исчезнут и на телефоне.")
+            Text(tr("Тетради, листы и тексты из корзины будут удалены безвозвратно. При синхронизации они исчезнут и на телефоне."))
         }
     }
 }

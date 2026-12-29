@@ -1,3 +1,4 @@
+import { t, language, Message } from './language';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -33,7 +34,7 @@ type State = {
   confirm: string;
 };
 const bridge = NativeModules.BuddyWifi;
-const labels: Record<string, string> = {
+const labels: Record<string, Message> = {
   wifi: 'Подключи телефон и Mac к одной сети Wi-Fi.',
   restricted: 'Android запретил подключение. Проверь доступ к локальной сети и настройки VPN.',
   waiting: 'Mac недоступен. Проверь Wi-Fi и VPN.',
@@ -172,12 +173,12 @@ export function useWifi(session: Session, doc: Archive, ready: boolean, paused: 
 
   function unlink(local = false) {
     Alert.alert(
-      local ? 'Забыть только здесь?' : 'Разорвать пару?',
-      local ? 'На Mac пару нужно будет удалить вручную.' : 'Оба архива сохранятся.',
+      local ? t('Забыть только здесь?') : t('Разорвать пару?'),
+      local ? t('На Mac пару нужно будет удалить вручную.') : t('Оба архива сохранятся.'),
       [
-        { text: 'Отмена', style: 'cancel' },
+        { text: t('Отмена'), style: 'cancel' },
         {
-          text: local ? 'Забыть' : 'Разорвать',
+          text: local ? t('Забыть') : t('Разорвать'),
           style: 'destructive',
           onPress: async () => {
             generation.current++;
@@ -186,7 +187,7 @@ export function useWifi(session: Session, doc: Archive, ready: boolean, paused: 
               await bridge.unlink(local);
               await update();
             } catch {
-              Alert.alert('Не удалось разорвать пару');
+              Alert.alert(t('Не удалось разорвать пару'));
             }
           },
         },
@@ -285,9 +286,9 @@ export function WifiBadge({ wifi, inert }: { wifi: Wifi; inert?: boolean }) {
       focusable={!inert}
       disabled={inert}
       accessibilityRole="button"
-      accessibilityLabel="Синхронизация"
+      accessibilityLabel={t('Синхронизация')}
       accessibilityValue={{
-        text: unlinking ? 'Ожидаем разрыва' : paired ? labels[phase] : 'Связать с Mac',
+        text: unlinking ? t('Ожидаем разрыва') : paired ? t(labels[phase] ?? labels.idle) : t('Связать с Mac'),
       }}
       onPress={wifi.open}
       style={{
@@ -340,8 +341,8 @@ function PairPreview({ foreground }: { foreground: boolean }) {
   if (status === 'denied' || status === 'error')
     return (
       <>
-        <Text style={s.sub}>{status === 'denied' ? labels.camera : 'Не удалось открыть камеру.'}</Text>
-        <Btn label="Настройки приложения" on={() => void Linking.openSettings()} />
+        <Text style={s.sub}>{status === 'denied' ? t(labels.camera) : t('Не удалось открыть камеру.')}</Text>
+        <Btn testID="wifi-app-settings" label={t('Настройки приложения')} on={() => void Linking.openSettings()} />
       </>
     );
   if (!foreground || status !== 'allowed') return null;
@@ -386,7 +387,7 @@ function PairPreview({ foreground }: { foreground: boolean }) {
           ))}
         </View>
       </View>
-      <Text style={s.sub}>Наведи на QR-код с Mac</Text>
+      <Text style={s.sub}>{t('Наведи на QR-код с Mac')}</Text>
     </>
   );
 }
@@ -397,23 +398,28 @@ export function WifiPanel({ wifi }: { wifi: Wifi }) {
   return (
     <Modal visible animationType="fade" onRequestClose={wifi.close}>
       <View style={s.screen}>
-        <Header title="Синхронизация" back={wifi.close} />
+        <Header title={t('Синхронизация')} back={wifi.close} />
         {paired ? (
           <Body>
             <View style={s.panel}>
               <View style={s.row}>
                 <WifiMark wifi={wifi} />
-                <Text style={s.heading}>{unlinking ? 'Обмен остановлен' : 'Mac'}</Text>
+                <Text style={s.heading}>{unlinking ? t('Обмен остановлен') : 'Mac'}</Text>
               </View>
-              <Text style={s.sub}>{unlinking ? 'Ждём Mac для разрыва пары' : labels[phase]}</Text>
+              <Text testID={'wifi-phase-' + phase} style={s.sub}>
+                {unlinking ? t('Ждём Mac для разрыва пары') : t(labels[phase] ?? labels.idle)}
+              </Text>
               {!!last && !unlinking && (
-                <Text style={s.sub}>Последний обмен · {new Date(last).toLocaleString('ru-RU')}</Text>
+                <Text style={s.sub}>
+                  {t('Последний обмен ·')}{' '}
+                  {new Date(last).toLocaleString(language === 'en' ? 'en-US' : 'ru-RU')}
+                </Text>
               )}
             </View>
             {unlinking ? (
               <Btn
                 testID="wifi-forget"
-                label="Забыть только здесь"
+                label={t('Забыть только здесь')}
                 quiet
                 danger
                 on={() => wifi.unlink(true)}
@@ -422,12 +428,12 @@ export function WifiPanel({ wifi }: { wifi: Wifi }) {
               <>
                 <Btn
                   testID="wifi-refresh"
-                  label="Обновить сейчас"
+                  label={t('Обновить сейчас')}
                   primary
                   on={wifi.refresh}
                   disabled={phase === 'sync'}
                 />
-                <Btn testID="wifi-unlink" label="Разорвать пару" quiet danger on={() => wifi.unlink()} />
+                <Btn testID="wifi-unlink" label={t('Разорвать пару')} quiet danger on={() => wifi.unlink()} />
               </>
             )}
           </Body>
@@ -454,14 +460,14 @@ export function WifiPanel({ wifi }: { wifi: Wifi }) {
                 >
                   {confirm.slice(0, 4)} {confirm.slice(4)}
                 </Text>
-                <Text style={s.sub}>Подтверди на Mac</Text>
+                <Text style={s.sub}>{t('Подтверди на Mac')}</Text>
               </>
             ) : phase === 'connecting' ? (
               <ActivityIndicator color={green} />
             ) : phase !== 'idle' ? (
               <>
-                <Text style={s.sub}>{labels[phase]}</Text>
-                <Btn label="Повторить" on={() => void bridge.cancel()} />
+                <Text style={s.sub}>{t(labels[phase] ?? labels.idle)}</Text>
+                <Btn label={t('Повторить')} on={() => void bridge.cancel()} />
               </>
             ) : wifi.scan ? (
               <PairPreview foreground={wifi.foreground} />

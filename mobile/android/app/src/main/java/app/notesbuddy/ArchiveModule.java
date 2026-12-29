@@ -105,9 +105,42 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
 
   public Map<String, Object> getConstants() {
     var constants = new HashMap<String, Object>();
+    constants.put("preference", RecognitionService.preference(getReactApplicationContext()));
+    constants.put("language", RecognitionService.language(getReactApplicationContext()));
     constants.put("root", "file://" + store.media.getAbsolutePath() + "/");
     constants.put("shelfOrder", shelfPreferences().getString("order", "{}"));
     return constants;
+  }
+
+  @ReactMethod
+  public void currentLanguage(Promise promise) {
+    run(io, promise, () -> {
+      var context = getReactApplicationContext();
+      var result = Arguments.createMap();
+      result.putString("preference", RecognitionService.preference(context));
+      result.putString("language", RecognitionService.language(context));
+      return result;
+    });
+  }
+
+  @ReactMethod
+  public void setLanguage(String language, Promise promise) {
+    run(io, promise, () -> {
+      if (!"system".equals(language) && !"ru".equals(language) && !"en".equals(language)) throw new IllegalArgumentException();
+      var context = getReactApplicationContext();
+      var preferences = context.getSharedPreferences("interface", 0);
+      String previous = RecognitionService.preference(context);
+      if (!preferences.edit().putString("language", language).commit()) {
+        preferences.edit().putString("language", previous).apply();
+        throw new IOException();
+      }
+      try {
+        RecognitionService.refreshLanguage(context);
+      } catch (SecurityException denied) {
+        // Notification permission is independent of the language preference.
+      }
+      return RecognitionService.language(context);
+    });
   }
 
   private android.content.SharedPreferences shelfPreferences() {

@@ -35,7 +35,11 @@ The release package is `app.notesbuddy`. The local `app.notesbuddy.preview` buil
 
 ## Recognition and backups
 
-Capture and import run locally. Once paired, new entries sync automatically to the Mac over Wi-Fi. To request recognition, enter your key in Settings. Choose the model and reasoning level from the drop-down lists. Luna supports none. Switching from none to another model selects medium. The defaults are Luna, medium and Fast off. You can add general instructions in Settings and separate instructions for each notebook. Recognition incurs charges on your key even in preview builds. The OpenAI API receives the selected scan and instructions. When you explicitly request recognition for an eligible scan, Android may send a second paid request to Decisions for the page number. Opening, importing or syncing a scan never initiates either request.
+Capture and import run locally. Once paired, new entries sync automatically to the Mac over Wi-Fi. To request recognition, enter your key in Settings. Choose the model and reasoning level from the drop-down lists. Luna supports the **None** reasoning level. Switching to another model with **None** selected sets the level to **Medium**. The defaults are Luna, Medium and Fast off.
+
+General instructions are optional. The field starts empty. Add instructions in Settings if needed, or clear the field and save to remove them. Each notebook can have its own instructions, even when the general field is empty.
+
+Recognition incurs charges on your key even in preview builds. The OpenAI API receives the selected scan and instructions. When you explicitly request recognition for an eligible scan, Android may send a second paid request to Decisions for the page number. Opening, importing or syncing a scan never initiates either request.
 
 - Swipe a page right by a third of its width and release. For a page without a response or job, this requests recognition. For a complete or partial response, it opens the Markdown. Move your finger back to the center before releasing to cancel. The viewer also offers the original, manual numbering and previous versions.
 - The circular arrow rotates the scan 90° counterclockwise. Text, status and number stay intact. The thumbnail and cover reflect the rotation. Scan and original files remain unchanged. The queue records the angle, model and instructions when you add a job. Rotation alone never starts recognition.

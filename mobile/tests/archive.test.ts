@@ -32,6 +32,25 @@ const response = (raw: string, partial = false) =>
     defaults.model,
   );
 
+test('general instructions start empty, preserve edits and can be cleared', () => {
+  assert.equal(view(empty()).settings.prompt, '');
+  const old =
+    'Расшифруй страницу блокнота. Верни исходный Markdown без пояснений. Сохраняй язык, диакритику, даты, сокращения, списки Bullet Journal, вложенность, зачёркивания и таблицы. Схемы передавай блоками Mermaid с видимыми связями. Не додумывай пропуски, используй […]. Не восстанавливай год по дате съёмки.';
+  const saved = patch(empty(), { settings: { prompt: old } });
+  assert.equal(view(saved).settings.prompt, '');
+  assert.equal(saved.edits[0].value, old);
+  const custom = old + ' Keep dates.';
+  const edited = patch(saved, { settings: { prompt: custom } });
+  assert.equal(view(edited).settings.prompt, custom);
+  const cleared = view(patch(edited, { settings: { prompt: '' } })).settings;
+  assert.equal(cleared.prompt, '');
+  const base = instructions(cleared).instructions;
+  assert.ok(!base.includes(old) && base.includes('NAB|?|page'));
+  assert.equal(instructions({ ...defaults, prompt: '  ' }).instructions, base);
+  const book = { name: 'Dates', prompt: 'Check dates', color: 'teal', cover: '' };
+  assert.equal(instructions(cleared, book).instructions, 'Check dates\n' + base);
+});
+
 test('a spread is one source, with independent pages, transfers, covers and trash', () => {
   const doc = scan(),
     [left, right] = view(doc).ids;

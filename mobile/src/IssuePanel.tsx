@@ -1,3 +1,4 @@
+import { t } from './language';
 import { useState } from 'react';
 import {
   Clipboard,
@@ -25,7 +26,7 @@ type Props = {
 
 function copy(value: string) {
   Clipboard.setString(value);
-  if (Number(Platform.Version) < 33) ToastAndroid.show('Скопировано', ToastAndroid.SHORT);
+  if (Number(Platform.Version) < 33) ToastAndroid.show(t('Скопировано'), ToastAndroid.SHORT);
 }
 
 // The same copy and actions are available from the scan, a selection and the text tab.
@@ -42,12 +43,12 @@ export function IssueCard({ issue, retry, settings, close, text, partial }: Prop
         <Text accessibilityRole="header" style={[s.heading, { flex: 1 }]} testID="issue-title">
           {issue.title}
         </Text>
-        {close && <IconButton id="issue-close" name="close" on={close} label="Закрыть объяснение" />}
+        {close && <IconButton id="issue-close" name="close" on={close} label={t('Закрыть объяснение')} />}
       </View>
       <Text style={{ color: ink, fontSize: 16, lineHeight: 22 }} testID="issue-message">
         {issue.body}
       </Text>
-      {retry && issue.charge && <Text style={s.sub}>Повторный запрос может быть платным.</Text>}
+      {retry && issue.charge && <Text style={s.sub}>{t('Повторный запрос может быть платным.')}</Text>}
       <View style={[s.row, { gap: 12 }]}>
         <Pressable
           accessibilityRole="button"
@@ -57,12 +58,12 @@ export function IssueCard({ issue, retry, settings, close, text, partial }: Prop
           style={{ minHeight: 48, justifyContent: 'center' }}
         >
           <Text style={{ fontSize: 15, color: green, fontWeight: '600' }}>
-            {expanded ? 'Скрыть подробности' : 'Подробнее'}
+            {expanded ? t('Скрыть подробности') : t('Подробнее')}
           </Text>
         </Pressable>
         {!!text && (
           <Btn
-            label={reading ? 'Скрыть текст' : 'Читать текст'}
+            label={reading ? t('Скрыть текст') : t('Читать текст')}
             active={reading}
             on={() => read(!reading)}
             testID="issue-read"
@@ -74,7 +75,12 @@ export function IssueCard({ issue, retry, settings, close, text, partial }: Prop
           <Text testID="issue-fields" style={{ fontSize: 14, lineHeight: 21, color: ink }}>
             {issue.details}
           </Text>
-          <Btn quiet label="Скопировать диагностику" testID="issue-copy" on={() => copy(issue.details)} />
+          <Btn
+            quiet
+            label={t('Скопировать диагностику')}
+            testID="issue-copy"
+            on={() => copy(issue.details)}
+          />
         </View>
       )}
       {reading && !!text && (
@@ -86,13 +92,13 @@ export function IssueCard({ issue, retry, settings, close, text, partial }: Prop
           >
             {text}
           </Text>
-          <IconButton name="copy" label="Скопировать Markdown" on={() => copy(text)} />
+          <IconButton name="copy" label={t('Скопировать Markdown')} on={() => copy(text)} />
         </View>
       )}
       {retry && (
         <View style={[s.row, { justifyContent: 'flex-end' }]}>
-          {issue.settings && <Btn label="Настройки" testID="issue-settings" primary on={settings} />}
-          <Btn label="Повторить" primary={!issue.settings} testID="issue-retry" on={retry} />
+          {issue.settings && <Btn label={t('Настройки')} testID="issue-settings" primary on={settings} />}
+          <Btn label={t('Повторить')} primary={!issue.settings} testID="issue-retry" on={retry} />
         </View>
       )}
     </View>

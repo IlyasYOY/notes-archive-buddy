@@ -86,11 +86,60 @@ public final class RecognitionService extends Service {
     }
   }
 
-  private static Notification notification(Context c, int total, int done) {
+  static String preference(Context c) {
+    String value = c.getSharedPreferences("interface", 0).getString("language", "system");
+    return "ru".equals(value) || "en".equals(value) ? value : "system";
+  }
+
+  // Read the user's ordered list before Android reorders app resources by availability.
+  static volatile android.os.LocaleList testLocales;
+
+  static android.os.LocaleList systemLocales() {
+    var override = testLocales;
+    return override != null ? override : android.content.res.Resources.getSystem().getConfiguration().getLocales();
+  }
+
+  static String language(Context c) {
+    String selected = preference(c);
+    if (!"system".equals(selected)) return selected;
+    var locales = systemLocales();
+    for (int i = 0; i < locales.size(); i++) {
+      String code = locales.get(i).getLanguage();
+      if ("ru".equals(code) || "en".equals(code)) return code;
+    }
+    return "en";
+  }
+
+  private static android.content.res.Resources resources(Context c) {
+    var config = new android.content.res.Configuration(c.getResources().getConfiguration());
+    config.setLocale(java.util.Locale.forLanguageTag(language(c)));
+    return c.createConfigurationContext(config).getResources();
+  }
+
+  static void refreshLanguage(Context c) {
     var manager = c.getSystemService(NotificationManager.class);
+    if (manager.getNotificationChannel(CHANNEL) == null) return;
+    channel(manager, resources(c).getString(R.string.recognition));
+    for (var entry : manager.getActiveNotifications()) {
+      if (entry.getId() != NOTICE) continue;
+      var extras = entry.getNotification().extras;
+      int total = extras.getInt(Notification.EXTRA_PROGRESS_MAX);
+      int done = extras.getInt(Notification.EXTRA_PROGRESS);
+      manager.notify(NOTICE, notification(c, total, done));
+    }
+  }
+
+  private static void channel(NotificationManager manager, String title) {
     manager.createNotificationChannel(
-      new NotificationChannel(CHANNEL, "Распознавание", NotificationManager.IMPORTANCE_LOW)
+      new NotificationChannel(CHANNEL, title, NotificationManager.IMPORTANCE_LOW)
     );
+  }
+
+  static Notification notification(Context c, int total, int done) {
+    var manager = c.getSystemService(NotificationManager.class);
+    var strings = resources(c);
+    String title = strings.getString(R.string.recognition);
+    channel(manager, title);
     var stop = PendingIntent.getBroadcast(c, 1, new Intent(c, Stop.class), PendingIntent.FLAG_IMMUTABLE);
     var open = PendingIntent.getActivity(
       c,
@@ -102,7 +151,7 @@ public final class RecognitionService extends Service {
     );
     var builder = new Notification.Builder(c, CHANNEL)
       .setSmallIcon(R.drawable.ic_queue)
-      .setContentTitle("Распознавание")
+      .setContentTitle(title)
       .setContentIntent(open)
       .setOnlyAlertOnce(true)
       .setOngoing(true)
@@ -110,9 +159,13 @@ public final class RecognitionService extends Service {
       .setVisibility(Notification.VISIBILITY_PRIVATE)
       .setProgress(total, done, total == 0)
       .addAction(
-        new Notification.Action.Builder((android.graphics.drawable.Icon) null, "Остановить", stop).build()
+        new Notification.Action.Builder(
+          (android.graphics.drawable.Icon) null,
+          strings.getString(R.string.stop_queue),
+          stop
+        ).build()
       );
-    if (total > 0) builder.setContentText("Обработано " + done + " из " + total);
+    if (total > 0) builder.setContentText(strings.getString(R.string.processed, done, total));
     if (Build.VERSION.SDK_INT >= 31) builder.setForegroundServiceBehavior(
       Notification.FOREGROUND_SERVICE_IMMEDIATE
     );

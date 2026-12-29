@@ -1,3 +1,4 @@
+import { t, errorMessage } from './language';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, AppState, DeviceEventEmitter, PermissionsAndroid, Platform } from 'react-native';
 import { empty, retention, view } from './archive';
@@ -6,7 +7,10 @@ import { explanation } from './issues';
 import { native } from './ui';
 
 export const fail = (e: unknown) =>
-  Alert.alert('Не удалось завершить', e instanceof Error ? e.message : 'Попробуй ещё раз');
+  Alert.alert(
+    t('Не удалось завершить'),
+    e instanceof Error ? errorMessage(e.message) : t('Попробуй ещё раз'),
+  );
 export function useArchive() {
   const [{ doc, queue }, render] = useState({ doc: empty(), queue: idle });
   const [session] = useState(() => new Session(native, (doc, queue) => render({ doc, queue })));
@@ -93,9 +97,9 @@ export function useArchive() {
   }, [state, session, doc.manualTrash]);
   async function recognize(ids: string[], settings: () => void, retry = false) {
     if (!key) {
-      Alert.alert('Добавь ключ OpenAI', 'Сохрани ключ в настройках приложения.', [
-        { text: 'Закрыть' },
-        { text: 'Настройки', onPress: settings },
+      Alert.alert(t('Добавь ключ OpenAI'), t('Сохрани ключ в настройках приложения.'), [
+        { text: t('Закрыть') },
+        { text: t('Настройки'), onPress: settings },
       ]);
       return;
     }

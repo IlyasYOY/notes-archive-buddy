@@ -36,7 +36,7 @@ struct Leaf: Identifiable, Sendable {
 
     var id: String { frame.key + "/" + side }
     var contentID: String { id + "/" + (frame.version ?? "original") }
-    var title: String { info.cover ? "Обложка" : info.number.map { "Лист " + $0 } ?? "Лист" }
+    @MainActor var title: String { info.cover ? tr("Обложка") : info.number.map { tr("Лист ") + $0 } ?? tr("Лист") }
     var scan: String { info.scan ? side + "-scan" : side }
     var thumbnail: String { info.thumb ? side + "-thumb" : "preview" }
     var editable: Bool { !info.trashed && !info.cover }
@@ -82,7 +82,7 @@ struct Archive: Decodable, Sendable {
     let trashedBooks: [String: Book]?
     let frames: [Frame]
     let models: [String: Model]
-    let model, effort, factory: String
+    let model, effort: String
     let fast: Bool
     let `default`: String
 
@@ -126,15 +126,16 @@ struct LibraryIndex {
 
     func count(_ shelf: String) -> Int { groups[shelf]?.count ?? 0 }
 
-    func name(_ shelf: String) -> String {
+    @MainActor func name(_ shelf: String) -> String {
         switch shelf {
-        case Shelf.recent: "Последние сканы"
-        case Shelf.trash: "Корзина"
-        default: archive.books[shelf]?.name ?? archive.trashedBooks?[shelf]?.name ?? "Тетради"
+        case Shelf.inbox: tr("Стопка")
+        case Shelf.recent: tr("Последние сканы")
+        case Shelf.trash: tr("Корзина")
+        default: archive.books[shelf]?.name ?? archive.trashedBooks?[shelf]?.name ?? tr("Тетради")
         }
     }
 
-    func books(favorites: Set<String>) -> [String] {
+    @MainActor func books(favorites: Set<String>) -> [String] {
         archive.books.keys.filter(Shelf.isBook).sorted { a, b in
             if favorites.contains(a) != favorites.contains(b) { return favorites.contains(a) }
             return name(a).localizedStandardCompare(name(b)) == .orderedAscending

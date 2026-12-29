@@ -31,7 +31,7 @@ $(NATIVE)/book.icns: native/Mac/mark.svg scripts/mac-icon.swift
 mac-processor: $(PROCESSOR)
 $(PROCESSOR): scripts/mac_engine.py $(wildcard margin/*.py) models.lock.json uv.lock $(NATIVE)/vision $(NATIVE)/keychain native/Mac/Makefile
 	$(MAKE) models-orientation
-	@test -f $(NATIVE)/python/pyvenv.cfg || (echo 'Выполни make setup-mac-native' && exit 1)
+	@test -f $(NATIVE)/python/pyvenv.cfg || (echo 'Run make setup-mac-native' && exit 1)
 	PYINSTALLER_CONFIG_DIR="$(CURDIR)/$(NATIVE)/cache" $(MAC_PY) -m PyInstaller --clean \
 		--noconfirm --console --onedir --name Processor \
 		--specpath "$(NATIVE)" --distpath "$(NATIVE)/dist" --workpath "$(NATIVE)/work" \

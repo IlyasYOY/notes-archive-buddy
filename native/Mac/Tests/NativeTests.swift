@@ -30,7 +30,11 @@ import SwiftUI
 enum NativeTests {
     static var wifiButton = CGRect.zero
     static var stopButton = CGRect.zero
-    static let suiteName = "app.notesbuddy.tests." + UUID().uuidString
+    static var previousButton = CGRect.zero
+    static var nextButton = CGRect.zero
+    static var rotateButton = CGRect.zero
+    static var languagePicker = CGRect.zero
+    static let suiteName = "app.notesbuddy.tests." + base.lastPathComponent
     static let base = URL(filePath: CommandLine.arguments[2], directoryHint: .isDirectory)
     static let photos = URL(filePath: CommandLine.arguments[3], directoryHint: .isDirectory)
 
@@ -54,6 +58,7 @@ enum NativeTests {
             app.run()
             return
         }
+        UIString.shared.preferredLanguages = { ["fr-FR", "ru-KZ", "en-US"] }
         let suite = UserDefaults(suiteName: suiteName)!
         let delegate = Application(book: Notebook(processor: processor(), defaults: suite))
         app.delegate = delegate
@@ -96,8 +101,23 @@ enum NativeTests {
 
     static func run(_ app: Application) async {
         do {
-            try await exercise(app)
-            app.book.defaults.removePersistentDomain(forName: suiteName)
+            if CommandLine.arguments.contains("--language-relaunch") {
+                try await verify(app.book)
+                try check(UIString.shared.preference == .en && UIString.shared.language == .en && menuTitle == "Settings…", "Language after restart")
+                try check(!app.book.books.isEmpty, "Reopened the same synthetic library")
+                try await settings(app, selecting: .ru)
+                try check(menuTitle == "Настройки…", "Restored Russian menu")
+                try check(leafCount(21) == "21 лист" && leafCount(22) == "22 листа", "Russian plurals")
+                UIString.shared.preferredLanguages = { ["en-GB", "ru"] }
+                app.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
+                try check(menuTitle == "Настройки…", "Explicit choice takes precedence")
+                try await settings(app, selecting: .system)
+                try check(menuTitle == "Settings…", "Restored System")
+                app.book.defaults.removePersistentDomain(forName: suiteName)
+            } else {
+                try await exercise(app)
+                try check(UIString.shared.language == .en, "Preserved UI selection until quit")
+            }
             print("OK · окно, импорт, пять разворотов, библиотека, поворот и очередь")
             NSApp.terminate(nil)
         } catch {
@@ -172,6 +192,7 @@ enum NativeTests {
         book.wifi.run("cancel", book)
         try await until("Закрытие QR отзывает код") { book.wifi.state.port == 0 }
         await book.wifi.stop(book)
+        try await optionalInstructions(app)
         let initial = book.archive!
         book.saveSettings([
             "action": "default", "model": initial.model, "prompt": initial.default,
@@ -335,6 +356,7 @@ enum NativeTests {
         window.setContentSize(NSSize(width: 1110, height: 758))
         window.center()
         try await snap(window, "09-library")
+        try await languages(app)
         try await more(app, journal: journal, spanish: spanish)
     }
 

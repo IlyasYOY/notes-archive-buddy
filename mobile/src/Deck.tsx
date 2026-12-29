@@ -1,3 +1,4 @@
+import { t } from './language';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
@@ -29,19 +30,19 @@ export type Action =
   | 'prev'
   | 'toggle'
   | 'assign';
-export const statusName: Record<State, string> = {
+export const statusName = {
   blank: 'Без текста',
   waiting: 'В очереди',
   sending: 'Распознаётся',
   done: 'Распознано',
   partial: 'Неполный ответ',
   error: 'Ошибка распознавания',
-};
+} as const satisfies Record<State, string>;
 export const labelFor = (page: Page, state: State) =>
-  ['Лист', numberOf(page)].filter(Boolean).join(' ') +
+  [t('Лист'), numberOf(page)].filter(Boolean).join(' ') +
   ', ' +
-  statusName[state] +
-  (automaticNumber(page) ? ', номер определён автоматически' : '');
+  t(statusName[state]) +
+  (automaticNumber(page) ? t(', номер определён автоматически') : '');
 type Detail = { identity: string; action: Action; target?: string };
 const Surface = requireNativeComponent<
   ViewProps & {
@@ -159,7 +160,7 @@ function IssueTarget({ id, state, on, inset }: { id: string; state: State; on: (
     <Pressable
       testID={'issue-' + id}
       accessibilityRole="button"
-      accessibilityLabel={statusName[state] + '. Показать причину'}
+      accessibilityLabel={t(statusName[state]) + t('. Показать причину')}
       style={({ pressed }) => ({
         position: 'absolute',
         right: inset?.right ?? 0,
@@ -181,7 +182,7 @@ function Details({ page, state, cover }: { page: Page; state: State; cover: bool
       {!cover && !!n && (
         <Text style={s.number}>
           {n}
-          {automaticNumber(page) ? ' · авто' : ''}
+          {automaticNumber(page) ? t(' · авто') : ''}
         </Text>
       )}
       <Badge state={state} />
@@ -333,15 +334,15 @@ export function Sheet({
     (canTurn ? PREV | NEXT : 0) |
     (full ? ZOOM | TOGGLE | (locked || page.trash ? 0 : ASSIGN) : SELECT);
   const identity = faces[0];
-  const names: Partial<Record<Action, string>> = full ? {} : { open: 'Открыть лист' };
-  if (!full) names.select = 'Выбрать лист';
-  if (canTurn) names.prev = 'Предыдущий лист';
-  if (canTurn) names.next = 'Следующий лист';
-  if (flags & TOGGLE) names.toggle = 'Переключить скан и оригинал';
-  if (flags & ASSIGN) names.assign = page.book ? 'Изменить номер' : 'Перенести в тетрадь';
-  if (actions & TRASH) names.trash = 'В корзину';
-  if (actions & SEND) names.send = 'Распознать';
-  if (actions & TEXT) names.text = 'Открыть текст';
+  const names: Partial<Record<Action, string>> = full ? {} : { open: t('Открыть лист') };
+  if (!full) names.select = t('Выбрать лист');
+  if (canTurn) names.prev = t('Предыдущий лист');
+  if (canTurn) names.next = t('Следующий лист');
+  if (flags & TOGGLE) names.toggle = t('Переключить скан и оригинал');
+  if (flags & ASSIGN) names.assign = page.book ? t('Изменить номер') : t('Перенести в тетрадь');
+  if (actions & TRASH) names.trash = t('В корзину');
+  if (actions & SEND) names.send = t('Распознать');
+  if (actions & TEXT) names.text = t('Открыть текст');
   return (
     <>
       <Surface
@@ -481,12 +482,12 @@ export function ChoiceGrid({
           justifyContent: 'space-between',
         }}
       >
-        <IconButton id="selection-close" name="close" label="Закрыть выделение" on={close} />
+        <IconButton id="selection-close" name="close" label={t('Закрыть выделение')} on={close} />
         <IconButton
           id="selection-all"
           name="select"
           active={!!ids.length && selected.length === ids.length}
-          label={selected.length === ids.length ? 'Снять выделение со всех' : 'Выбрать все'}
+          label={selected.length === ids.length ? t('Снять выделение со всех') : t('Выбрать все')}
           on={all}
         />
       </View>

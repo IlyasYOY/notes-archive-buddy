@@ -14,7 +14,7 @@ import numpy as np
 from . import keychain
 from .files import atomic_write, dump, load
 from .orientation import upright
-from .remote import DEFAULT_MODEL, MODELS, PROMPT, validate_options
+from .remote import DEFAULT_MODEL, LEGACY_PROMPT, MODELS, validate_options
 from .vision import archive_scan, deskew, encode, fit, page_layout, split
 
 SESSION = re.compile(r"[0-9]{8}-[0-9]{6}-[a-f0-9]{8}")
@@ -31,6 +31,12 @@ def checked(path):
 
 def has_image(path):
     return not path.is_symlink() and path.is_file() and path.stat().st_size > 0
+
+
+def general_instructions(data):
+    # Old clients saved the factory text alongside unrelated model settings.
+    # Leave the stored value and previously recognized pages untouched on read.
+    return "" if data["default"] == LEGACY_PROMPT else data["default"]
 
 
 def text(value, maximum, required=False):
@@ -138,7 +144,7 @@ class Library:
         data = (
             load(self.path)
             if checked(self.path).is_file()
-            else {"default": PROMPT, "books": {"inbox": INBOX.copy()}, "moves": {}, "revision": 0}
+            else {"default": "", "books": {"inbox": INBOX.copy()}, "moves": {}, "revision": 0}
         )
         # The owner opted into Luna for existing archives too. Apply the new defaults
         # in memory until the next settings write, then respect subsequent choices.
@@ -158,7 +164,7 @@ class Library:
             raise ValueError("Настройки изменились в другом окне. Обнови страницу.")
         recipient = None
         if obj.get("action") == "default":
-            data["default"] = text(obj.get("prompt"), 4000, True)
+            data["default"] = text(obj.get("prompt"), 4000)
             model = obj.get("model", data["model"])
             effort = obj.get("effort", data["effort"])
             fast = obj.get("fast", data["fast"])
@@ -522,9 +528,9 @@ class Library:
             raise ValueError("Сначала верни обложку в тетрадь.")
         key = self.assigned(data, session, item, side)
         book = data["books"][key]
-        prompt = data["default"]
+        prompt = general_instructions(data)
         if book["prompt"]:
-            prompt += "\n\nОсобенности этой тетради\n" + book["prompt"]
+            prompt = (prompt + "\n\nОсобенности этой тетради\n" if prompt else "") + book["prompt"]
         return key, prompt, {k: data[k] for k in ("model", "effort", "fast")}, data["revision"]
 
     def image(self, client, obj, page_only):
@@ -632,8 +638,7 @@ class Library:
             model=data["model"],
             effort=data["effort"],
             fast=data["fast"],
-            default=data["default"],
-            factory=PROMPT,
+            default=general_instructions(data),
             books={k: v for k, v in data["books"].items() if k not in data.get("bins", {})},
             trashedBooks={k: data["books"][k] for k in data.get("bins", {})},
             frames=frames,

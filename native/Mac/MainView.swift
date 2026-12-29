@@ -32,11 +32,11 @@ struct MainView: View {
                     VStack(spacing: 14) {
                         Image(systemName: "books.vertical").font(.system(size: 42)).foregroundStyle(Color.pine)
                         if let issue = book.problem {
-                            Text(issue).multilineTextAlignment(.center)
-                            Button("Повторить", action: book.start)
+                            Text(tr(issue)).multilineTextAlignment(.center)
+                            Button(tr("Повторить"), action: book.start)
                         } else {
                             ProgressView().controlSize(.small)
-                            Text("Открываем тетради…").foregroundStyle(.secondary)
+                            Text(tr("Открываем тетради…")).foregroundStyle(.secondary)
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -67,36 +67,36 @@ private struct Sidebar: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Spacer()
-                Tool("Скрыть боковую панель", "sidebar.left") { book.sidebarShown = false }
+                Tool(tr("Скрыть боковую панель"), "sidebar.left") { book.sidebarShown = false }
             }.padding(.top, 23).padding(.trailing, 4).frame(height: 66)
             ScrollView {
                 VStack(alignment: .leading, spacing: 3) {
-                    section("Подборки")
+                    section(tr("Подборки"))
                     if library.count(Shelf.inbox) > 0 {
                         row(Shelf.inbox, icon: "square.stack.3d.up")
                     }
                     row(Shelf.recent, icon: "clock")
                     HStack {
-                        section("Тетради")
+                        section(tr("Тетради"))
                         Spacer()
                         if !book.books.isEmpty {
-                            Tool("Новая тетрадь", "plus") { book.dialog = .book(nil) }.disabled(!book.canActivate)
+                            Tool(tr("Новая тетрадь"), "plus") { book.dialog = .book(nil) }.disabled(!book.canActivate)
                         }
                     }.padding(.top, 14)
                     if book.books.isEmpty {
                         Button {
                             book.dialog = .book(nil)
                         } label: {
-                            Label("Новая тетрадь", systemImage: "book.closed")
+                            Label(tr("Новая тетрадь"), systemImage: "book.closed")
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }.buttonStyle(ToolStyle()).disabled(!book.canActivate)
                     } else {
                         ForEach(book.books, id: \.self) { id in
                             row(id).contextMenu {
-                                Button("Изменить тетрадь…") { book.dialog = .book(id) }.disabled(!book.canActivate)
+                                Button(tr("Изменить тетрадь…")) { book.dialog = .book(id) }.disabled(!book.canActivate)
                                 favoriteButton(id)
                                 Divider()
-                                Button("В корзину", role: .destructive) { book.changeTrash(book: id, remove: true) }
+                                Button(tr("В корзину"), role: .destructive) { book.changeTrash(book: id, remove: true) }
                                     .disabled(!book.canActivate)
                             }
                         }
@@ -105,9 +105,9 @@ private struct Sidebar: View {
             }
             Spacer(minLength: 10)
             if library.archive.skipped > 0 {
-                Label("Пропущено серий · \(library.archive.skipped)", systemImage: "exclamationmark.triangle")
+                Label(tr("Пропущено серий · %@", String(library.archive.skipped)), systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(Color.warn).padding(8)
-                    .help("Не все данные архива удалось прочитать. Исходные файлы сохранены.")
+                    .help(tr("Не все данные архива удалось прочитать. Исходные файлы сохранены."))
             }
             HStack(spacing: 6) {
                 SidebarActivity()
@@ -120,7 +120,7 @@ private struct Sidebar: View {
     }
 
     private func favoriteButton(_ id: String) -> some View {
-        Button(book.favorites.contains(id) ? "Убрать из избранного" : "В избранное") { book.toggleFavorite(id) }
+        Button(book.favorites.contains(id) ? tr("Убрать из избранного") : tr("В избранное")) { book.toggleFavorite(id) }
     }
 
     private func section(_ title: String) -> some View {
@@ -185,22 +185,22 @@ private struct MainToolbar: View {
     var body: some View {
         HStack(spacing: 5) {
             if !book.sidebarShown {
-                Tool("Показать боковую панель", "sidebar.left") { book.sidebarShown = true }
+                Tool(tr("Показать боковую панель"), "sidebar.left") { book.sidebarShown = true }
                     .overlay(alignment: .topTrailing) {
                         SidebarActivity(compact: true).offset(x: 3, y: -2)
                             .allowsHitTesting(false).accessibilityHidden(true)
                     }
-                    .accessibilityValue(book.problem != nil ? "Ошибка" :
-                        book.queue != nil ? "Распознавание" : book.busy ?? book.notice ?? "")
+                    .accessibilityValue(book.problem != nil ? tr("Ошибка") :
+                        book.queue != nil ? tr("Распознавание") : book.busy ?? book.notice ?? "")
                 WifiButton()
             }
             if book.page != nil {
-                Tool("К миниатюрам  ⌘[", "chevron.left", action: book.back)
+                Tool(tr("К миниатюрам  ⌘["), "chevron.left", action: book.back)
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(book.title).font(.system(size: 17, weight: .semibold)).lineLimit(1)
                 if let current = book.page {
-                    let position = book.pageIndex.map { "  ·  \($0 + 1) из \(book.pages.count)" } ?? ""
+                    let position = book.pageIndex.map { tr("  ·  %@ из %@", String($0 + 1), String(book.pages.count)) } ?? ""
                     Text(current.title + position).font(.caption).foregroundStyle(Color.dimmed).lineLimit(1)
                 }
             }
@@ -208,32 +208,42 @@ private struct MainToolbar: View {
             .padding(.leading, book.page == nil && book.sidebarShown ? 6 : 0)
             if book.isBook && book.page == nil {
                 Menu {
-                    Button("Изменить тетрадь…") { book.dialog = .book(book.shelf) }.disabled(!book.canActivate)
-                    Button(book.favorites.contains(book.shelf) ? "Убрать из избранного" : "В избранное") {
+                    Button(tr("Изменить тетрадь…")) { book.dialog = .book(book.shelf) }.disabled(!book.canActivate)
+                    Button(book.favorites.contains(book.shelf) ? tr("Убрать из избранного") : tr("В избранное")) {
                         book.toggleFavorite(book.shelf)
                     }
                     if let cover = book.library?.covers[book.shelf] {
-                        Button("Открыть обложку") { book.open(cover) }
-                        Button("Вернуть обложку в тетрадь") { book.edit("uncover", [cover]) }
+                        Button(tr("Открыть обложку")) { book.open(cover) }
+                        Button(tr("Вернуть обложку в тетрадь")) { book.edit("uncover", [cover]) }
                             .disabled(!book.canActivate)
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.system(size: 15))
-                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Действия с тетрадью")
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(tr("Действия с тетрадью"))
             }
             Spacer(minLength: 0)
             if let page = book.page {
-                Tool("Предыдущий лист  ←", "chevron.left") { book.step(-1) }.disabled((book.pageIndex ?? 0) <= 0)
-                Tool("Следующий лист  →", "chevron.right") { book.step(1) }
+                Tool(tr("Предыдущий лист  ←"), "chevron.left") { book.step(-1) }.disabled((book.pageIndex ?? 0) <= 0)
+                    #if NAB_TESTS
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                            NativeTests.previousButton = $0
+                        }
+                    #endif
+                Tool(tr("Следующий лист  →"), "chevron.right") { book.step(1) }
                     .disabled(page.info.cover || (book.pageIndex ?? book.pages.count) + 1 >= book.pages.count)
+                    #if NAB_TESTS
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                            NativeTests.nextButton = $0
+                        }
+                    #endif
                 Divider().frame(height: 17).padding(.horizontal, 2)
             }
             Group {
-                Tool("Сканировать", "viewfinder", label: width >= (book.page == nil ? 605 : 765)) { book.scan() }
+                Tool(tr("Сканировать"), "viewfinder", label: width >= (book.page == nil ? 605 : 765)) { book.scan() }
                 Tool(
-                    "Открыть фото", "photo", label: width >= (book.page == nil ? 700 : 845),
+                    tr("Открыть фото"), "photo", label: width >= (book.page == nil ? 700 : 845),
                     action: book.choosePhoto)
-                Tool("Настройки  ⌘,", "gearshape") { book.dialog = .settings }
+                Tool(tr("Настройки  ⌘,"), "gearshape") { book.dialog = .settings }
             }.disabled(!book.canActivate)
         }
         .padding(.horizontal, 16).padding(.top, 23).frame(height: 70)

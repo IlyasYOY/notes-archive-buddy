@@ -9,33 +9,38 @@ struct Reader: View {
         @Bindable var state = book
         VStack(spacing: 0) {
             HStack(spacing: width < 470 ? 2 : 6) {
-                Picker("Просмотр", selection: $state.readingMode) {
+                Picker(tr("Просмотр"), selection: $state.readingMode) {
                     ForEach(ReadingMode.allCases, id: \.self) { mode in
-                        Text(mode.rawValue).tag(mode)
+                        Text(tr(mode.rawValue)).tag(mode)
                     }
                 }
                 .labelsHidden().pickerStyle(.segmented).frame(width: 262)
                 Spacer(minLength: 0)
                 if leaf.editable {
                     if width >= 542 {
-                        Tool("Номер листа", "number") { book.dialog = .number(leaf) }.disabled(!book.canActivate)
+                        Tool(tr("Номер листа"), "number") { book.dialog = .number(leaf) }.disabled(!book.canActivate)
                     }
                     if book.readingMode == .scan {
-                        Tool("Повернуть влево на 90°", "rotate.left") { book.rotate(leaf) }
+                        Tool(tr("Повернуть влево на 90°"), "rotate.left") { book.rotate(leaf) }
                             .disabled(!book.canActivate)
+                            #if NAB_TESTS
+                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                                    NativeTests.rotateButton = $0
+                                }
+                            #endif
                     }
                     if width > 604 {
-                        Menu("Перенести") { DestinationMenu(leaves: [leaf]) }.fixedSize().disabled(
+                        Menu(tr("Перенести")) { DestinationMenu(leaves: [leaf]) }.fixedSize().disabled(
                             !book.canActivate)
                     }
                     if book.readingMode != .text {
-                        Tool("Распознать", "text.viewfinder", label: width > 706) {
+                        Tool(tr("Распознать"), "text.viewfinder", label: width > 706) {
                             book.dialog = .recognize([leaf], false)
                         }.disabled(!book.canActivate)
                     }
                 } else {
                     let trash = leaf.info.trashed
-                    Tool(trash ? "Восстановить" : "Вернуть в тетрадь", "arrow.uturn.backward", label: width > 500) {
+                    Tool(trash ? tr("Восстановить") : tr("Вернуть в тетрадь"), "arrow.uturn.backward", label: width > 500) {
                         if trash {
                             book.edit("trash", [leaf], fields: ["remove": false])
                         } else {
@@ -47,7 +52,7 @@ struct Reader: View {
                     PageActions(leaves: [leaf])
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.system(size: 16)).frame(width: 25)
-                }.fixedSize().menuStyle(.borderlessButton).menuIndicator(.hidden).help("Действия с листом")
+                }.fixedSize().menuStyle(.borderlessButton).menuIndicator(.hidden).help(tr("Действия с листом"))
             }
             .padding(.horizontal, 17).frame(height: 53)
             Divider()
@@ -88,7 +93,7 @@ private struct ScanPane: View {
                                 .padding(12)
                                 .frame(minWidth: area.width, minHeight: area.height)
                                 .onTapGesture(count: 2) { scale = scale == 1 ? 2 : 1 }
-                                .accessibilityLabel(original ? "Исходный кадр" : leaf.title)
+                                .accessibilityLabel(original ? tr("Исходный кадр") : leaf.title)
                         }
                         .defaultScrollAnchor(.center)
                         .gesture(
@@ -97,25 +102,25 @@ private struct ScanPane: View {
                             }.onEnded { scale = min(5, max(1, scale * $0.magnification)) })
                     }
                 } else if let failure {
-                    Text(failure).foregroundStyle(Color.warn).padding(14)
+                    Text(tr(failure)).foregroundStyle(Color.warn).padding(14)
                 } else {
                     ProgressView().controlSize(.small)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             HStack(spacing: 2) {
-                Text(original ? "Исходный кадр" : book.library?.name(leaf.info.book) ?? "")
+                Text(original ? tr("Исходный кадр") : book.library?.name(leaf.info.book) ?? "")
                     .font(.callout).foregroundStyle(Color.dimmed).lineLimit(1).padding(.leading, 8)
                 if !original && leaf.info.coverHint && leaf.editable && leaf.info.book != Shelf.inbox {
-                    Tool("Сделать обложкой", "book.closed") { book.edit("cover", [leaf]) }
+                    Tool(tr("Сделать обложкой"), "book.closed") { book.edit("cover", [leaf]) }
                         .disabled(!book.canActivate)
                 }
                 Spacer(minLength: 1)
-                Tool("Уменьшить", "minus.magnifyingglass") { scale = max(1, scale / 1.35) }.disabled(scale <= 1)
-                Button(scale == 1 ? "Вписать" : "\(Int(scale * 100)) %") { scale = 1 }
+                Tool(tr("Уменьшить"), "minus.magnifyingglass") { scale = max(1, scale / 1.35) }.disabled(scale <= 1)
+                Button(scale == 1 ? tr("Вписать") : "\(Int(scale * 100)) %") { scale = 1 }
                     .buttonStyle(.plain).font(.callout.monospacedDigit()).frame(minWidth: 50)
-                    .help("Вписать в окно")
-                Tool("Увеличить", "plus.magnifyingglass") { scale = min(5, scale * 1.35) }.disabled(scale >= 5)
+                    .help(tr("Вписать в окно"))
+                Tool(tr("Увеличить"), "plus.magnifyingglass") { scale = min(5, scale * 1.35) }.disabled(scale >= 5)
             }.padding(.horizontal, 10).padding(.bottom, 8)
         }
         .background(Color.wash)
@@ -140,7 +145,7 @@ struct CopyButton: View {
     var text: String
     @ViewState private var copied = false
     var body: some View {
-        Tool(copied ? "Скопировано" : "Скопировать Markdown", copied ? "checkmark" : "doc.on.doc") {
+        Tool(copied ? tr("Скопировано") : tr("Скопировать Markdown"), copied ? "checkmark" : "doc.on.doc") {
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
             copied = pasteboard.setString(text, forType: .string)
@@ -183,7 +188,7 @@ private struct TextPane: View {
                     Text("Markdown").fontWeight(.semibold)
                     Spacer()
                     if records.count > 1 {
-                        Picker("Запись", selection: $index) {
+                        Picker(tr("Запись"), selection: $index) {
                             ForEach(records.indices, id: \.self) { i in
                                 let model = records[i].model
                                 Text("\(records.count - i) · \(book.archive?.models[model]?.label ?? model)")
@@ -195,11 +200,11 @@ private struct TextPane: View {
                 }.padding(.horizontal, 17).padding(.vertical, 8)
                 Divider()
                 if current.incomplete {
-                    Label("Ответ неполный", systemImage: "exclamationmark.triangle")
+                    Label(tr("Ответ неполный"), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(Color.warn).padding(.horizontal, 20).padding(.top, 12)
                 }
                 if current.text.isEmpty {
-                    Text("Модель не нашла текста на листе.").foregroundStyle(.secondary).padding(20)
+                    Text(tr("Модель не нашла текста на листе.")).foregroundStyle(.secondary).padding(20)
                     Spacer()
                 } else {
                     MarkdownSource(text: current.text).id(records.count - index)
@@ -209,25 +214,25 @@ private struct TextPane: View {
                     Text(book.archive?.models[current.model]?.label ?? current.model).lineLimit(1)
                     Spacer()
                     if leaf.editable {
-                        Button("Распознать снова…") { book.dialog = .recognize([leaf], false) }
+                        Button(tr("Распознать снова…")) { book.dialog = .recognize([leaf], false) }
                             .disabled(!book.canActivate)
                     }
                 }.font(.callout).foregroundStyle(Color.dimmed).padding(.horizontal, 18).frame(height: 48)
             } else {
                 VStack(spacing: 12) {
                     if let failure {
-                        Text(failure).foregroundStyle(Color.warn)
+                        Text(tr(failure)).foregroundStyle(Color.warn)
                     } else if records == nil {
                         ProgressView().controlSize(.small)
                     } else {
                         Image(systemName: "text.alignleft").font(.title).foregroundStyle(Color.pine)
-                        Text("Текста пока нет").font(.headline)
+                        Text(tr("Текста пока нет")).font(.headline)
                         if leaf.editable {
                             Text(
-                                "Для распознавания скан этого листа и инструкции будут отправлены в OpenAI. Запрос платный."
+                                tr("Для распознавания скан этого листа и инструкции будут отправлены в OpenAI. Запрос платный.")
                             )
                             .foregroundStyle(Color.dimmed).frame(maxWidth: 300)
-                            Button("Распознать…") { book.dialog = .recognize([leaf], false) }
+                            Button(tr("Распознать…")) { book.dialog = .recognize([leaf], false) }
                                 .controlSize(.large).disabled(!book.canActivate)
                         }
                     }

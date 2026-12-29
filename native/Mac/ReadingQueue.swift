@@ -26,22 +26,22 @@ enum ReadingMark: Equatable {
     case blank, waiting, sending, done, empty, partial
     case error(String)
 
-    var label: String {
+    @MainActor var label: String {
         switch self {
-        case .blank: "Ещё не распознан"
-        case .waiting: "В очереди"
-        case .sending: "Распознаётся"
-        case .done: "Текст распознан"
-        case .empty: "Текст не найден"
-        case .partial: "Неполный ответ"
-        case .error: "Ошибка распознавания"
+        case .blank: tr("Ещё не распознан")
+        case .waiting: tr("В очереди")
+        case .sending: tr("Распознаётся")
+        case .done: tr("Текст распознан")
+        case .empty: tr("Текст не найден")
+        case .partial: tr("Неполный ответ")
+        case .error: tr("Ошибка распознавания")
         }
     }
 
-    var detail: String? {
+    @MainActor var detail: String? {
         switch self {
-        case .partial: "Сохранена часть ответа. Открой «Текст», чтобы её прочитать."
-        case .error(let reason): reason
+        case .partial: tr("Сохранена часть ответа. Открой «Текст», чтобы её прочитать.")
+        case .error(let reason): tr(reason)
         default: nil
         }
     }
@@ -138,7 +138,7 @@ extension Notebook {
                     readingErrors[leaf.contentID] = nil
                     historyRevision[leaf.contentID, default: 0] += 1
                     if record.incomplete {
-                        problem = "Неполный ответ сохранён. Проверь текст листа перед повтором."
+                        problem = tr("Неполный ответ сохранён. Проверь текст листа перед повтором.")
                         break
                     }
                     run.completed += 1
@@ -151,7 +151,7 @@ extension Notebook {
                 historyRevision[key, default: 0] += 1
             }
             if run.completed == run.count {
-                notice = "Распознавание завершено"
+                notice = tr("Распознавание завершено")
             }
         }
     }

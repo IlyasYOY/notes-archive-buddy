@@ -1,0 +1,5 @@
+<resources>
+    <string name="recognition">Распознавание</string>
+    <string name="stop_queue">Остановить</string>
+    <string name="processed">Обработано %1$d из %2$d</string>
+</resources>

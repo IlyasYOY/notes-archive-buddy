@@ -67,11 +67,11 @@ extension NativeTests {
         try await click(window, 32, 46)
         try check(book.sidebarShown, "Возврат боковой панели мышью")
         try await Task.sleep(for: .milliseconds(180))
-        try await click(window, 714, 46)
+        try await click(window, previousButton.midX, previousButton.midY)
         try check(book.openedID == first.id, "Граница листания")
-        try await click(window, 753, 46)
+        try await click(window, nextButton.midX, nextButton.midY)
         try check(book.openedID == second.id, "Стрелка вперёд")
-        try await click(window, 714, 46)
+        try await click(window, previousButton.midX, previousButton.midY)
         try check(book.openedID == first.id, "Стрелка назад")
         try key(window, 124, "\u{f703}")
         try check(book.openedID == second.id, "Клавиша →")
@@ -148,7 +148,7 @@ extension NativeTests {
         try await click(window, 300, 98)
         try check(book.readingMode == .scan, "Вкладка скана")
         for turn in 1...4 {
-            try await click(window, 804, 98)
+            try await click(window, rotateButton.midX, rotateButton.midY)
             try await verify(book)
             let corrected = book.pages[0]
             try check(corrected.frame.version != nil && corrected.info.number == "42", "Поворот листа")

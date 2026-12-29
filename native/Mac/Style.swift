@@ -36,7 +36,8 @@ extension Color {
     }
 }
 
-func leafCount(_ count: Int) -> String {
+@MainActor func leafCount(_ count: Int) -> String {
+    if UIString.shared.language == .en { return count == 1 ? "1 page" : "\(count) pages" }
     let noun: String
     switch (count % 100, count % 10) {
     case (11...14, _): noun = "листов"
@@ -136,7 +137,7 @@ struct Thumbnail: View {
                     .shadow(color: .black.opacity(0.14), radius: 3, y: 1.5)
             } else if failed {
                 Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary)
-                    .help("Не удалось открыть миниатюру")
+                    .help(tr("Не удалось открыть миниатюру"))
             } else {
                 RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.035)).aspectRatio(
                     0.71, contentMode: .fit)

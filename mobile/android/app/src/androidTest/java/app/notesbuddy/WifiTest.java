@@ -129,13 +129,19 @@ public class WifiTest extends Sandbox {
     open(false);
     tap("action-settings");
     assertFalse(phone.hasObject(By.res("wifi-settings")));
+    if (!physical) {
+      String before = store.read();
+      tap("language-en");
+      waitUntil("English interface", () -> find("language-en").isChecked(), 5000);
+      assertEquals(before, store.read());
+    }
     back();
     if (!physical) {
       tap("wifi-badge");
       var deny = By.res(
         java.util.regex.Pattern.compile(".*permissioncontroller:id/permission_deny.*_button")
       );
-      var settings = By.text("Настройки приложения");
+      var settings = By.res("wifi-app-settings");
       waitUntil("camera permission", () -> phone.hasObject(deny) || phone.hasObject(settings), 10000);
       if (phone.hasObject(deny)) {
         phone.waitForIdle(1500);
@@ -182,7 +188,7 @@ public class WifiTest extends Sandbox {
     assertFalse(Expiry.purge(store, System.currentTimeMillis() + 60L * 86400000, false));
     long rev = store.revision();
     long last = prefs.getLong("last", 0);
-    waitUntil("archive up to date", () -> phone.hasObject(By.text("Архив обновлён")), 8000);
+    waitUntil("archive up to date", () -> phone.hasObject(By.res("wifi-phase-ok")), 8000);
     tap("wifi-refresh");
     waitUntil("second receipt", () -> prefs.getLong("last", 0) > last, 20000);
     assertEquals(rev, store.revision());
@@ -242,7 +248,9 @@ public class WifiTest extends Sandbox {
     assertFalse(Expiry.purge(store, System.currentTimeMillis() + 60L * 86400000, false));
     tap("action-settings");
     tap("open-trash");
-    click("Восстановить тетрадь ПОЛЕВЫЕ ЗАМЕТКИ");
+    var restore = By.res(java.util.regex.Pattern.compile("restore-b-.*"));
+    assertTrue(phone.wait(androidx.test.uiautomator.Until.hasObject(restore), 5000));
+    phone.findObject(restore).click();
     waitUntil("Mac restored", () -> new File(context.getFilesDir(), "restored").exists(), 18000);
     assertEquals(0, count("SELECT count(*) FROM targets WHERE trashed > 0"));
     back();

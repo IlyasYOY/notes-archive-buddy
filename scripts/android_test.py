@@ -10,6 +10,8 @@ from margin.files import ROOT
 # WorkManager and the React host must not leak across scenarios. Each group
 # has its own deadline, so a hung test cannot hide the failing step.
 GROUPS = (
+    "LanguageTest#seedRestart",
+    "LanguageTest#afterRestart",
     "StackTest#seedRestart",
     "StackTest#afterRestart",
     "StackTest#filtered",
@@ -29,6 +31,7 @@ GROUPS = (
     "RotationTest#importPhoto",
     "RotationTest#closeWithoutCapture",
     "NotebookTest#removeWithQueue",
+    "SettingsTest#optionalInstructions",
     "SettingsTest#seedRestart",
     "SettingsTest#afterRestart",
     "SettingsTest#rotateMenu",
