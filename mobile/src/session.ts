@@ -1,5 +1,6 @@
 import {
   addFrame,
+  canNumber,
   applyAnswer,
   Archive,
   empty,
@@ -40,7 +41,7 @@ export type Queue = {
   jobs: Job[];
 };
 export const idle: Queue = { total: 0, done: 0, paused: '', jobs: [] };
-type Inbox = { attempt: string; body: string };
+type Inbox = { attempt: string; body: string; separate?: boolean; detected?: string };
 export type Bridge = {
   load: (rev: number) => Promise<string | null>;
   commit: (
@@ -84,6 +85,8 @@ export function requests(doc: Archive, queue: Queue, ids: string[], retry = fals
         version: p.version,
         image: p.image,
         turns: p.turns ?? 0,
+        book: p.book,
+        findNumber: canNumber(state, id),
         options: instructions(state.settings, state.book(p.book)),
         expectedAttempt: status === 'error' ? job?.attempt : undefined,
         expectedReply: p.answer?.partial ? state.heads.get(id + '.answer')?.[0]?.id : undefined,
@@ -177,7 +180,12 @@ export class Session {
       try {
         const result = readAnswer(inbox.body, job.model);
         outcome = result.outcome;
-        next = applyAnswer(this.doc, job.page, job.version, job.image, result.answer);
+        // A failed/ambiguous decision must never fall back to the OCR header.
+        if (inbox.separate) {
+          const n = inbox.detected;
+          result.answer.number = typeof n === 'string' && /^[0-9]{1,6}$/.test(n) ? n : '';
+        }
+        next = applyAnswer(this.doc, job.page, job.version, job.image, result.answer, inbox.separate);
         if (next !== this.doc) reply = next.edits[next.edits.length - 1].id;
         parsed = true;
       } catch (e) {
@@ -277,6 +285,9 @@ export class Session {
           return (
             now &&
             now.version === item.version &&
+            now.book === item.book &&
+            now.turns === item.turns &&
+            now.findNumber === item.findNumber &&
             now.image === item.image &&
             now.expectedAttempt === item.expectedAttempt &&
             now.expectedReply === item.expectedReply

@@ -13,7 +13,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { type Bounds, sheetInsets, windowIds } from './turn';
-import { numberOf, Page } from './archive';
+import { automaticNumber, numberOf, Page } from './archive';
 import { Icon, IconButton } from './Icon';
 import { Picture, green, ink, paper } from './ui';
 
@@ -38,7 +38,10 @@ export const statusName: Record<State, string> = {
   error: 'Ошибка распознавания',
 };
 export const labelFor = (page: Page, state: State) =>
-  ['Лист', numberOf(page)].filter(Boolean).join(' ') + ', ' + statusName[state];
+  ['Лист', numberOf(page)].filter(Boolean).join(' ') +
+  ', ' +
+  statusName[state] +
+  (automaticNumber(page) ? ', номер определён автоматически' : '');
 type Detail = { identity: string; action: Action; target?: string };
 const Surface = requireNativeComponent<
   ViewProps & {
@@ -175,7 +178,12 @@ function Details({ page, state, cover }: { page: Page; state: State; cover: bool
   const n = numberOf(page);
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {!cover && !!n && <Text style={s.number}>{n}</Text>}
+      {!cover && !!n && (
+        <Text style={s.number}>
+          {n}
+          {automaticNumber(page) ? ' · авто' : ''}
+        </Text>
+      )}
       <Badge state={state} />
     </View>
   );

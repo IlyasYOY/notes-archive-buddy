@@ -1,7 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { addFrame, empty, merge, patch, view, history, moveSheets } from '../src/archive';
+import {
+  automaticNumber,
+  numberOf,
+  addFrame,
+  empty,
+  merge,
+  patch,
+  view,
+  history,
+  moveSheets,
+} from '../src/archive';
 import { Session, Bridge, idle, Job, requests, statusFor } from '../src/session';
 
 const img = () => randomUUID() + '.png';
@@ -14,6 +24,8 @@ class Mock implements Bridge {
   revision = 5;
   calls = 0;
   jobsSent: Job[] = [];
+  separate = true;
+  detected?: unknown;
   body = '';
   collide = false;
   failCommit = false;
@@ -27,7 +39,9 @@ class Mock implements Bridge {
     return JSON.stringify({
       ...idle,
       jobs: this.jobsSent,
-      inbox: this.body ? { attempt: 'try', body: this.body } : undefined,
+      inbox: this.body
+        ? { attempt: 'try', body: this.body, separate: this.separate, detected: this.detected }
+        : undefined,
     });
   }
   async commit(
@@ -296,4 +310,128 @@ test('shared trash has no 30 day deadline, even after an old archive is imported
   assert.equal(restored.edits.at(-1)?.stamp, later);
   const cleared = merge(empty(), { ...deleted, removed: [key], purged: { [key]: later }, manualTrash: true });
   assert.equal(merge(cleared, doc).purged?.[key], later);
+});
+
+test('only validated Decisions digits reach a matching scan, never the OCR header on an abstention', async () => {
+  for (const candidate of [null, undefined, '', ' 9', 9, '1.5', '1234567', '42\n', '0038']) {
+    const db = new Mock(),
+      session = new Session(db, () => {});
+    const ids = view(db.doc).ids;
+    await session.open();
+    await session.request(db.doc, [ids[0]]);
+    db.detected = candidate;
+    db.body = payload;
+    await session.refresh();
+    const restored = view(merge(empty(), JSON.parse(JSON.stringify(db.doc))));
+    const p = restored.page(ids[0]);
+    assert.equal(p.answer?.text, '## Lake');
+    assert.equal(numberOf(p), candidate === '0038' ? '0038' : '');
+    assert.equal(automaticNumber(p), candidate === '0038');
+    assert.deepEqual(restored.ids, ids);
+  }
+});
+
+test('manual override, clearing, replacement or trash during recognition wins on replay', async () => {
+  for (const change of [{ manual: '' }, { manual: '42' }, { image: img() }, { trash: true }]) {
+    const db = new Mock(),
+      session = new Session(db, () => {});
+    await session.open();
+    const [id] = view(db.doc).ids;
+    await session.request(db.doc, [id]);
+    await session.change((d) => patch(d, { [id]: change }));
+    db.detected = '34';
+    db.body = payload;
+    await session.refresh();
+    const p = view(db.doc).page(id);
+    assert.equal(automaticNumber(p), false);
+    assert.equal(numberOf(p), change.manual ?? '');
+    assert.ok(!p.answer?.number);
+  }
+  const db = new Mock(),
+    session = new Session(db, () => {});
+  await session.open();
+  const [, id] = view(db.doc).ids;
+  await session.request(db.doc, [id]);
+  db.collide = true;
+  db.detected = '52';
+  db.body = payload;
+  await session.refresh();
+  assert.equal(numberOf(view(db.doc).page(id)), '88');
+  assert.equal(view(db.doc).page(id).answer?.number, '');
+});
+
+test('partial retry keeps existing automatic number and manual confirmation disables automatic badge', async () => {
+  const db = new Mock(),
+    session = new Session(db, () => {});
+  await session.open();
+  const [id] = view(db.doc).ids;
+  await session.change((d) =>
+    patch(d, {
+      [id]: { answer: { model: 'old', partial: true, cover: false, number: '7', text: 'fragment' } },
+    }),
+  );
+  assert.equal(requests(db.doc, idle, [id], true)[0].findNumber, false);
+  await session.request(db.doc, [id], true);
+  db.detected = '88';
+  db.body = payload;
+  await session.refresh();
+  assert.equal(numberOf(view(db.doc).page(id)), '7');
+  assert.equal(automaticNumber(view(db.doc).page(id)), true);
+  for (const manual of ['7', '10', '']) {
+    await session.change((d) => patch(d, { [id]: { manual } }));
+    const p = view(merge(empty(), db.doc)).page(id);
+    assert.equal(numberOf(p), manual);
+    assert.equal(automaticNumber(p), false);
+  }
+});
+
+test('a number already in this notebook, cover, or an explicitly cleared number is excluded', async () => {
+  const db = new Mock(),
+    session = new Session(db, () => {});
+  await session.open();
+  const [id, other] = view(db.doc).ids;
+  const book = 'b-notes';
+  await session.change((d) =>
+    patch(d, {
+      [book]: { name: 'Notes', color: '#345c53', prompt: '', cover: other },
+      [id]: { book },
+      [other]: { book, manual: '7' },
+    }),
+  );
+  assert.equal(requests(db.doc, idle, [other])[0].findNumber, false);
+  await session.change((d) => patch(d, { [book]: { cover: '' }, [id]: { manual: '' } }));
+  assert.equal(requests(db.doc, idle, [id])[0].findNumber, false);
+  await session.change((d) => patch(d, { [id]: { manual: null } }));
+  await session.request(db.doc, [id]);
+  db.detected = '007';
+  db.body = payload;
+  await session.refresh();
+  assert.equal(numberOf(view(db.doc).page(id)), '');
+  assert.equal(numberOf(view(db.doc).page(other)), '7');
+  assert.deepEqual(view(db.doc).group(book), [id, other]);
+});
+
+test('opening and syncing a legacy OCR answer never queues a lookup or overrides an edit', async () => {
+  const db = new Mock();
+  db.separate = false; // receipt waiting from the original single-request client
+  const [id] = view(db.doc).ids;
+  const session = new Session(db, () => {});
+  await session.open();
+  await session.request(db.doc, [id]);
+  db.body = payload;
+  await session.refresh();
+  assert.equal(numberOf(view(db.doc).page(id)), '22');
+  assert.equal(automaticNumber(view(db.doc).page(id)), true);
+  const reopened = new Session(db, () => {});
+  await reopened.open();
+  assert.equal(await reopened.request(db.doc, [id], true), 0);
+  const local = patch(db.doc, { [id]: { manual: '14' } });
+  await reopened.acceptWifi(db.revision, {
+    edits: local.edits.slice(db.doc.edits.length),
+    removed: [],
+    purged: {},
+  });
+  assert.equal(numberOf(view(db.doc).page(id)), '14');
+  assert.equal(automaticNumber(view(db.doc).page(id)), false);
+  assert.equal(db.calls, 1);
 });
