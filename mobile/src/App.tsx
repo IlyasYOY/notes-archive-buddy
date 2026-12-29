@@ -599,6 +599,14 @@ export default function App() {
             () => closePage('fade'),
           )
         }
+        busy={busy}
+        save={(name, original) =>
+          task(async () => {
+            if (await native.saveImage(name, original)) {
+              toast(original ? t('Оригинал сохранён') : t('Скан сохранён'));
+            }
+          })
+        }
         copy={() => {
           if (Number(Platform.Version) < 33) toast(t('Скопировано'));
         }}

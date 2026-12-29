@@ -82,7 +82,8 @@ public class MotionTest extends Sandbox {
     photo("original");
     stroke(b, -.4f, 365);
     expect("viewer-image", 1);
-    assertTrue(find("mode-scan").isSelected());
+    // The page label stays the same while React updates the selected tab after release.
+    assertTrue(phone.wait(Until.hasObject(By.res("mode-scan").selected(true)), 1000));
     photo("scan");
     stroke(b, .42f, 345);
     find("action-close");

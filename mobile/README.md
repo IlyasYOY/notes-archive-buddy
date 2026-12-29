@@ -37,6 +37,16 @@ For steady light, tap the lightning bolt at the top left before showing the page
 
 For new captures and imports, the scanner keeps the original colors after straightening when it detects a light label inside a mostly dark surface. This helps preserve faint writing on notebook covers. A small label or one touching the edge may go undetected. Choosing a cover later leaves the saved scan and original unchanged.
 
+## Exporting one page
+
+Open a page. The second button from the right in the top bar acts on the current tab.
+
+- **Scan** — tap the download arrow to save the processed page.
+- **Original** — the same arrow saves the full camera photo or imported image, which may include both sides of a spread.
+- **Text** — the arrow changes to a copy icon. Tap it to copy the displayed Markdown, including any visible partial result. Copying never starts recognition.
+
+For images, choose a name and location in the Android file picker. Both actions copy the stored bytes, including any embedded metadata. Rotating the view leaves the exported file unchanged. The button is disabled when the current image is unavailable or the Text tab has no recognized text.
+
 ## Recognition and backups
 
 Capture and import run locally. Once paired, new entries sync automatically to the Mac over Wi-Fi. To request recognition, enter your key in Settings. Choose the model and reasoning level from the drop-down lists. Luna supports the **None** reasoning level. Switching to another model with **None** selected sets the level to **Medium**. The defaults are Luna, Medium and Fast off.
@@ -105,6 +115,7 @@ After boot, run `NAB_BUILD=26 NAB_SECOND_CAMERA=1 ANDROID_SERIAL=emulator-5584 m
 - `MotionTest` covers cycling through the stack, opening pages, viewer gestures, moving pages, hiding unavailable filters and status changes during gestures.
 - `NotebookTest` and `RetentionTest` check covers, Trash and retention periods.
 - `SettingsTest` checks settings and log export.
+- `ExportTest` saves a photo and scan through the Android picker and checks the clipboard on the test emulator. Use a fresh AVD with Downloads selected and host clipboard sharing off.
 - `RotationTest` checks files and rotation across restarts, queued image pixels and importing a page or spread without camera permission, including canceling the preview.
 
 For a different virtual camera field of view, adjust margins in `scripts/android_assets.py`.
