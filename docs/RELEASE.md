@@ -1,33 +1,33 @@
-# Выпуск Notes Archive Buddy
+# Releasing Notes Archive Buddy
 
-## До открытия репозитория
+## Before making the repository public
 
-1. Проверь источник изменений и результаты CI в PR. Ветки и PR проверяются без ключей подписи. Сначала слей проверенную доработку в закрытый `main`. Дождись завершения проверок на итоговом коммите.
-2. Повтори аудит всех удалённых веток, тегов, PR и сообщений, адресов авторов, вложений, релизов, артефактов и журналов Actions. Ищи изображения в удалённых файлах и внутри архивов. Сверь все добавленные иллюстрации с тестовыми данными. При обнаружении личной записи остановись. Объединение коммитов PR не удаляет более раннюю историю. Проверь также [последствия смены видимости](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility).
-3. Обсуди находки с владельцем до открытия. Не публикуй сырой отчёт. Для раскрытых ключей сначала нужна ротация. Удаление истории, веток, тегов, старых запусков и выпусков согласуется отдельно.
-4. Решение об открытии принимает владелец. Пока репозиторий закрыт, оба новых workflow пропускают подпись и выпуск. Переход на публичный режим сам по себе не запускает публикацию.
+1. Check the origin of changes and the PR's CI results. Branch and PR checks run without signing keys. Merge the reviewed changes into private `main` first. Wait for checks on the final commit.
+2. Repeat the audit of all remote branches, tags, PRs and messages, author email addresses, attachments, releases, artifacts and Actions logs. Look for images in deleted files and inside archives. Check every new illustration against the test data. Stop if you find personal notes. Squashing a PR does not erase earlier history. Review the [implications of changing visibility](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility).
+3. Discuss findings with the owner before going public. Keep the raw report private. Rotate exposed keys first. Removing history, branches, tags, old runs or releases requires separate approval.
+4. The owner decides whether to go public. Both new workflows skip signing and publishing while the repository is private. Changing visibility alone does not trigger publication.
 
-## Включение выпуска
+## Enabling releases
 
-Проверь защиту `main`, права Actions, отдельные окружения `android-release` и `macos-release` с ограничением на `main` и доступность ключей. Не меняй доверенные сертификаты для очередной сборки. Убедись, что старый workflow больше не выполняется. Проверь уведомления о лицензиях и доступность резервных копий ключей.
+Check branch protection for `main`, Actions permissions, separate `android-release` and `macos-release` environments restricted to `main`, and key availability. Keep trusted certificates unchanged for routine builds. Confirm the old workflow no longer runs. Check license notices and access to key backups.
 
-После отдельного решения владельца включи нужные переменные репозитория. Старый флаг `NAB_RELEASE_ENABLED` не используется. Первый выпуск потребует нового проверенного push в публичный `main`. Не отправляй пустой коммит ради выпуска.
+Enable the relevant repository variables only with the owner's separate approval. The old `NAB_RELEASE_ENABLED` flag is unused. The first release requires a new reviewed push to public `main`. Do not push an empty commit to trigger a release.
 
 ### Android
 
-- `NAB_PUBLIC_ANDROID=true` разрешает выпуск для изменений, перечисленных в [android.yml](../.github/workflows/android.yml). Подпись использует `NAB_STORE_BASE64`, `NAB_ALIAS`, `NAB_PASSWORD` и `NAB_KEY_PASSWORD` из окружения. APK подписывается в отдельном задании без права публиковать.
-- Номер сборки равен номеру запуска плюс 23. Перед первым включением проверь максимальный номер выданного APK. При смене workflow или переносе репозитория проверь смещение и идентификаторы. Пакет `app.notesbuddy.preview` отделён от `app.notesbuddy`.
-- После сверки сертификата, пакета, версии и контрольной суммы автоматический выпуск создаёт тег `android-0.1.N` и обновляет `latest`. Проверь обновление на отдельном устройстве поверх предыдущего подписанного APK с вымышленной тетрадью. Удалять приложение для прохождения проверки нельзя.
+- `NAB_PUBLIC_ANDROID=true` enables releases for changes listed in [android.yml](../.github/workflows/android.yml). Signing uses `NAB_STORE_BASE64`, `NAB_ALIAS`, `NAB_PASSWORD` and `NAB_KEY_PASSWORD` from the environment. A separate job without publishing permissions signs the APK.
+- The build number is the run number plus 23. Check the highest APK build number already distributed before enabling releases. Recheck the offset and identifiers when changing workflows or transferring the repository. The `app.notesbuddy.preview` package is separate from `app.notesbuddy`.
+- After checking the certificate, package, version and checksum, the automated release creates the `android-0.1.N` tag and updates `latest`. On a dedicated device with a fictional notebook, install the update over the previous signed APK. Never uninstall the app to make the test pass.
 
 ### macOS
 
-- `NAB_PUBLIC_MACOS=true` разрешает подготовку подписанного DMG в [macos.yml](../.github/workflows/macos.yml). Окружение предоставляет `MAC_P12_BASE64` и `MAC_SIGNING_PASSWORD`. У приложения локальная подпись, нотариального заверения Apple нет.
-- Перед выпуском увеличь `MAC_LOCAL_VERSION` в [Makefile клиента](../native/Mac/Makefile). Дождись успешного push на текущем `main`. Владелец запускает [Publish macOS release](../.github/workflows/macos-release.yml) с версией из `make mac-version` и числовым ID запуска macOS. Установочный образ хранится в Actions семь дней.
-- Публикуется уже проверенный образ. Сверяются источник, попытка, контрольные суммы ZIP и DMG, версия, архитектура и подпись. Тег `macos-vX.Y.Z` не занимает `latest`. Если остался черновик, проверь его вручную. Не заменяй выданный тег и файлы.
+- `NAB_PUBLIC_MACOS=true` enables signed DMG preparation in [macos.yml](../.github/workflows/macos.yml). The environment supplies `MAC_P12_BASE64` and `MAC_SIGNING_PASSWORD`. The app is locally signed without Apple notarization.
+- Bump `MAC_LOCAL_VERSION` in the [client Makefile](../native/Mac/Makefile) before release. Wait for a successful push run on current `main`. The owner runs [Publish macOS release](../.github/workflows/macos-release.yml) with the version from `make mac-version` and the numeric macOS run ID. Actions retains the disk image for seven days.
+- Publish the verified image. Checks cover source, run attempt, ZIP and DMG checksums, version, architecture and signature. The `macos-vX.Y.Z` tag does not take over `latest`. Inspect any leftover draft manually. Never replace a published tag or its files.
 
-## Homebrew после выпуска
+## Homebrew after release
 
-Старый Cask устанавливал браузерный прототип. Первый Cask нативного приложения добавь отдельным PR после публикации DMG. Генератор сверяет пакет до записи определения.
+The old Cask installed the browser prototype. Add the first native Cask in a separate PR after publishing the DMG. The generator checks the bundle before writing the definition.
 
 ```sh
 set -eu
@@ -39,4 +39,4 @@ ruby -c "$tmp"
 mv "$tmp" Casks/notes-archive-buddy.rb
 ```
 
-В PR сверь URL с выпуском, SHA-256 с `SHA256SUMS`, идентификатор и минимальную систему. В чистой учётной записи без авторизации GitHub проверь [установку](../native/Mac/README.md#homebrew), `brew fetch --cask`, `brew audit --cask` и `brew livecheck --cask` с полным именем Cask. На следующем выпуске проверь обновление и откат с вымышленным архивом. Первая установка открывает пустой профиль, дальнейшие обновления должны сохранять библиотеку, настройки и пару.
+In the PR, compare the URL with the release and SHA-256 with `SHA256SUMS`. Check the identifier and minimum OS version. In a clean account without GitHub authentication, check [installation](../native/Mac/README.md#homebrew), `brew fetch --cask`, `brew audit --cask` and `brew livecheck --cask` using the fully qualified Cask name. At the next release, test upgrading and rolling back with a fictional archive. The first installation opens an empty profile. Subsequent updates must preserve the library, settings and pairing.

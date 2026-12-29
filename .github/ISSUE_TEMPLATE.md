@@ -1,1 +1,1 @@
-<!-- Идею можно записать одной фразой. Для ошибки пригодятся шаги, ожидаемый и фактический результат. Не прикладывай личные записи, ключи и логи с данными. -->
+<!-- A sentence is enough for an idea. For a bug, include steps to reproduce, what you expected and what happened. Omit private notes, keys and logs containing personal data. -->

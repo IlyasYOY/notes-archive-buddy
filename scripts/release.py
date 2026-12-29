@@ -118,18 +118,18 @@ def publish(platform, release):
     guide = f"https://github.com/{REPO}/blob/{tag}"
     notes = (
         "**Apple Silicon · macOS 15+**\n\n"
-        f"Скачайте `{DMG}` и перенесите приложение в «Программы». "
-        "Подпись локальная, без нотариального заверения Apple. macOS может заблокировать запуск.\n\n"
-        "При первом переходе на нативную версию создаётся пустая библиотека. "
-        "Старые архивы остаются на диске. Свяжите телефон заново.\n\n"
-        f"[Установка и переход со старой версии]({guide}/native/Mac/README.md#homebrew)"
+        f"Download `{DMG}` and drag the app to Applications. "
+        "The app is locally signed without Apple notarization. Gatekeeper may block launch.\n\n"
+        "The native app starts with an empty library on first migration. "
+        "Older archives stay on disk. Pair your phone again.\n\n"
+        f"[Installation and migration]({guide}/native/Mac/README.md#homebrew)"
         if mac
         else "**Android 10+ · arm64**\n\n"
-        f"Скачайте `{APK}` и откройте его на телефоне. Перед обновлением сохраните "
-        "резервную копию архива. Установите новую версию поверх предыдущей.\n\n"
-        f"[Проверка загрузки и подписи]({guide}/mobile/README.md#установка)"
+        f"Download `{APK}` and open it on your phone. Back up the archive before updating. "
+        "Install the new version over the previous one.\n\n"
+        f"[Verify the download and signature]({guide}/mobile/README.md#installation)"
     )
-    notes += f" · [Синхронизация по Wi-Fi]({guide}/docs/SYNC.md)"
+    notes += f" · [Wi-Fi sync]({guide}/docs/SYNC.md)"
     cmd = ["gh", "release"]
     subprocess.run(
         [

@@ -1,16 +1,16 @@
-# Как устроен архив
+# How the archive works
 
-Каждый клиент хранит полную копию архива и работает без второго устройства. При сканировании сохраняются оригинал и подготовленные страницы. На этапе съёмки тетрадь и номера страниц можно оставить неизвестными. Повторная разбивка сохраняет историю.
+Each client keeps a full copy of the archive and works independently. Scanning saves both the original and the processed pages. You can leave the notebook and page numbers unset during capture. Splitting a spread again preserves its history.
 
-## От снимка до текста
+## From photo to text
 
-1. Камера или импорт дают исходное изображение. Поиск краёв, исправление перспективы, определение ориентации и разделение разворота выполняются локально.
-2. Новые страницы попадают в «Стопку». Оттуда их можно перенести в тетрадь. Один лист можно выбрать обложкой.
-3. Пользователь заказывает распознавание выбранных страниц. Ответ привязывается к версии скана. Исправление границ и повторное распознавание не должны уничтожать предыдущий результат.
-4. После подтверждения пары [обмен](SYNC.md) переносит оригиналы, листы, тетради и полученные тексты. Очередь платных запросов и ключи остаются на устройстве.
+1. Capture or import an image. Edge detection, perspective correction, orientation detection and spread splitting run locally.
+2. New pages go into the Stack. Move them into a notebook and optionally choose a page as its cover.
+3. Request recognition for selected pages. Each response belongs to a specific scan version. Adjusting edges or requesting recognition again must preserve previous results.
+4. Once you confirm pairing, [sync](SYNC.md) transfers originals, pages, notebooks and recognized text. The paid request queue and keys stay on the device.
 
-## Где искать код
+## Code map
 
-- [Android](../mobile/README.md) использует React Native и TypeScript для интерфейса, Java и CameraX для съёмки, SQLite для архива.
-- [Mac](../native/Mac/README.md) использует SwiftUI и упакованный локальный обработчик. [Мост](../scripts/mac_engine.py) принимает команды через стандартные потоки. [Studio](../margin/studio.py) управляет импортом и изменениями библиотеки. [Vision](../native/Vision.swift) определяет границы страницы по уменьшенной копии в памяти.
-- [Журнал](../margin/sync_log.py), [хранилище](../margin/sync_store.py) и [сетевой обмен](../margin/sync_net.py) реализуют синхронизацию на Mac. Совместимость клиентов проверяется на синтетическом архиве.
+- [Android](../mobile/README.md) uses React Native and TypeScript for the interface, Java and CameraX for capture and SQLite for the archive.
+- [Mac](../native/Mac/README.md) uses SwiftUI and a bundled local engine. The [bridge](../scripts/mac_engine.py) accepts commands over standard streams. [Studio](../margin/studio.py) manages imports and library changes. [Vision](../native/Vision.swift) detects page edges on a downscaled copy in memory.
+- The [log](../margin/sync_log.py), [store](../margin/sync_store.py) and [network layer](../margin/sync_net.py) implement Mac sync. Compatibility tests use a synthetic archive.

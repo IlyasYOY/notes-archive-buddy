@@ -1,25 +1,25 @@
-# Notes Archive Buddy для macOS
+# Notes Archive Buddy for macOS
 
-Локальная версия для Mac с Apple Silicon. Целевая система — macOS 15 или новее. Для просмотра, импорта, автосъёмки и правок достаточно самого приложения.
+A local app for Macs with Apple silicon running macOS 15 or later. The app alone handles viewing, importing, automatic capture and editing.
 
-## Запуск
+## Running the app
 
-Из корня проекта один раз выполни `make setup-mac-native`. Нужны Command Line Tools со Swift 6.2 или новее, Make и uv. Подготовка устанавливает зависимости из `uv.lock` и проверяет модель ориентации. Для отсутствующих файлов потребуется сеть. Проект остаётся на Python 3.12. Для упаковки и тестов окна uv готовит отдельный Python 3.13 в `.build/native/python/`. Это позволяет проверить минимальную версию macOS для всех вложенных библиотек независимо от сборки Python в Homebrew.
+Run `make setup-mac-native` once from the project root. You need Command Line Tools with Swift 6.2 or later, Make and uv. Setup installs dependencies from `uv.lock` and verifies the orientation model. Missing files require a network connection. The project stays on Python 3.12. For packaging and window tests, uv sets up a separate Python 3.13 in `.build/native/python/`. This lets the build check the minimum macOS version of every bundled library independently of Homebrew's Python build.
 
 ```sh
 make mac-native
 open "output/macos/Notes Archive Buddy.app"
 ```
 
-В Finder можно открыть тот же файл двойным щелчком. Все зависимости, включая Python, Vision-адаптер и модель ориентации, находятся внутри пакета. Локальная подпись ad hoc предназначена для отладки на этом Mac. Перед повторной сборкой заверши запущенную копию через `⌘Q`. Команда `make mac-native` проверяет новый пакет перед заменой предыдущего.
+You can also double-click the same file in Finder. The bundle includes all dependencies, including Python, the Vision adapter and the orientation model. The local ad hoc signature is for debugging on this Mac. Quit the running copy with `⌘Q` before rebuilding. `make mac-native` checks the new bundle before replacing the previous one.
 
-Если прежняя сборка запущена, командой `make MAC_VERSIONED=1 mac-native` можно собрать новую в отдельном каталоге `output/macos/0.3.2/`. Перед запуском новой копии закрой старую через `⌘Q`. Одновременно работать с одним архивом может только один экземпляр приложения.
+If the previous build is running, use `make MAC_VERSIONED=1 mac-native` to build into a separate `output/macos/0.3.2/` directory. Quit the old copy with `⌘Q` before launching the new one. Only one instance can use an archive at a time.
 
-В первый раз попробуй **Открыть фото** на вымышленной странице. Ключ и доступ к камере для этого не нужны. Выбери JPEG, PNG или HEIC до 32 МиБ и 52 Мп. Перетащи углы к краям бумаги, при необходимости поверни снимок или выбери **Всё фото**. Кнопка **В стопку** сохраняет результат. При отмене архив остаётся прежним.
+Start by trying **Open Photo** with a fictional page. You need neither a key nor camera access. Choose a JPEG, PNG or HEIC up to 32 MiB and 52 MP. Drag the corners to the paper edges, rotate if needed or choose **Entire Photo**. Click **Add to Stack** to save. Canceling leaves the archive unchanged.
 
 ## Homebrew
 
-Для Apple Silicon на macOS 15 и новее. Перед тем как доверить Homebrew установку, проверь Cask в репозитории. Если твоя версия Homebrew не поддерживает `brew trust`, пропусти эту команду. Установочный DMG доступен в [выпусках macOS](https://github.com/IlyasYOY/notes-archive-buddy/releases), его версия и контрольная сумма указаны в [Cask](../../Casks/notes-archive-buddy.rb). Приложение подписано локально, без нотариального заверения Apple. Если macOS блокирует загрузку, собери приложение из исходников.
+Requires Apple silicon and macOS 15 or later. Review the Cask in the repository before trusting it in Homebrew. Skip `brew trust` if your version of Homebrew does not support it. The installer DMG is available in [macOS releases](https://github.com/IlyasYOY/notes-archive-buddy/releases). The [Cask](../../Casks/notes-archive-buddy.rb) lists its version and checksum. The app is locally signed without Apple notarization. If Gatekeeper blocks the downloaded app, build it from source.
 
 ```sh
 brew tap ilyasyoy/notes-archive-buddy https://github.com/IlyasYOY/notes-archive-buddy.git
@@ -27,69 +27,69 @@ brew trust --cask ilyasyoy/notes-archive-buddy/notes-archive-buddy
 brew install --cask --require-sha ilyasyoy/notes-archive-buddy/notes-archive-buddy
 ```
 
-Для обновления закрой приложение, выполни `brew update`, затем `brew upgrade --cask ilyasyoy/notes-archive-buddy/notes-archive-buddy`. Для удаления используй `brew uninstall --cask notes-archive-buddy`. Cask не удаляет архив.
+To update, quit the app, run `brew update`, then `brew upgrade --cask ilyasyoy/notes-archive-buddy/notes-archive-buddy`. To uninstall, run `brew uninstall --cask notes-archive-buddy`. The Cask leaves the archive in place.
 
-**Если раньше стоял NAB или локальная версия**, сохрани приложения и отдельные резервные копии каталогов данных. Закрой обе версии. Если старый Cask установлен, удали его через Homebrew без `--zap`. При установке вручную перенеси прежний пакет из Applications в резервную папку. Если tap использует SSH, после удаления старого Cask проверь `brew tap-info ilyasyoy/notes-archive-buddy` и переподключи старый tap через `brew untap ilyasyoy/notes-archive-buddy` и команду HTTPS выше.
+**If you previously installed NAB or a local build**, keep the apps and separate backups of the data directories. Quit both versions. Uninstall any old Cask through Homebrew without `--zap`. For a manual installation, move the previous bundle from Applications to a backup folder. If the tap uses SSH, check `brew tap-info ilyasyoy/notes-archive-buddy` after uninstalling the old Cask. Reconnect the tap using `brew untap ilyasyoy/notes-archive-buddy` and the HTTPS command above.
 
-Новый профиль пуст. Архивы обеих прежних версий остаются на месте. Ключ и пару нужно задать заново. При наличии старой пары на телефоне [отключи её](../../docs/SYNC.md#отключение-и-повторное-связывание), затем свяжи устройства. После подтверждения тетради с телефона появятся на Mac.
+The new profile starts empty. Archives from both earlier versions stay in place. Enter the key again and set up pairing again. If the phone still has an old pairing, [remove it](../../docs/SYNC.md#unpairing-and-pairing-again), then pair the devices. Once you confirm, notebooks from the phone appear on the Mac.
 
-Для отката закрой приложение, сохрани новую библиотеку, удали только новый Cask и верни резервную копию прежнего приложения. Не заменяй архив автоматически. Новые записи могли появиться уже после создания копии.
+To roll back, quit the app, back up the new library, uninstall only the new Cask and restore the previous app from backup. Avoid replacing the archive automatically. You may have added entries since the backup.
 
-## Библиотека
+## Library
 
-- В **Стопке** лежат листы без тетради. Перенести их можно через меню листа или после группового выделения. В этом же меню можно создать тетрадь для выбранных листов. После переноса последнего листа из стопки открывается тетрадь назначения.
-- **Последние сканы** показывают листы из стопки и тетрадей в порядке от свежих кадров к старым. У разворота сначала идёт левая сторона. Перенос сохраняет номер, оригинал и текст.
-- В меню тетради можно изменить её название, цвет и инструкцию к модели. Избранные тетради идут первыми. Окно помнит позицию в каждой подборке и для каждого фильтра.
-- Переключатель **Все / С текстом / Без текста** появляется, когда доступны обе группы. Неполный ответ относится к листам с текстом, пустой ответ — к листам без текста. Распознавание обновляет значки и сохраняет состав выбранной группы до смены фильтра или следующего входа. Удаление или перенос последнего совпадения сразу возвращает все оставшиеся листы.
-- Для выбора наведи курсор на миниатюру и нажми кружок слева сверху. После первого выбора кружки появятся на остальных листах, а над сеткой станут доступны групповые действия. Щелчок по самой картинке открывает скан. Количество листов видно в боковой панели.
-- В меню листа есть **Сделать обложкой**. Обложка видна у названия тетради и исключается из общего счёта. Её можно открыть через меню тетради. При замене прежняя возвращается в тетрадь с номером и текстом.
-- **Корзина** хранит удалённые листы и тетради до восстановления или ручной очистки. После подтверждения очистка затрагивает и связанную копию.
-- **[Синхронизация по Wi-Fi](../../docs/SYNC.md)** открывается кнопкой со стрелками над «Корзиной». Если боковая панель скрыта, кнопка находится рядом с кнопкой её раскрытия. До связывания здесь появляется QR-код, после — статус и управление парой. После подтверждения пары оба открытых приложения объединяют архивы автоматически. Можно свернуть окно. Закрытие приостанавливает обмен.
+- The **Stack** holds pages without a notebook. Move them from the page menu or select several first. The same menu can create a notebook for the selection. Moving the last page out of the Stack opens the destination notebook.
+- **Recent Scans** shows pages from the Stack and notebooks, newest captures first. The left page of a spread comes first. Moving a page preserves its number, original and text.
+- Use the notebook menu to edit its name, color and model instructions. Favorites come first. The window remembers your position in each collection for each filter.
+- **All / With Text / Without Text** appears when both groups exist. Partial responses count as text. Empty responses count as no text. Recognition updates badges while keeping the current group stable until you change filters or reopen the collection. Deleting or moving the last match immediately shows all remaining pages.
+- Hover over a thumbnail and click the circle at the top left to select it. After the first selection, circles appear on the other pages and group actions appear above the grid. Click the image itself to open the scan. The sidebar shows page counts.
+- Choose **Set as Cover** in the page menu. The cover appears beside the notebook name and is excluded from the page count. Open it from the notebook menu. Replacing a cover returns the previous page to the notebook with its number and text.
+- **Trash** holds deleted pages and notebooks until you restore them or manually empty it. Once confirmed, cleanup also affects the paired copy.
+- Open **[Wi-Fi sync](../../docs/SYNC.md)** with the arrows above Trash. When the sidebar is hidden, the arrows sit beside the button that reveals it. Before pairing, the panel shows a QR code. Afterward it shows status and pairing controls. Once you confirm pairing, both open apps automatically merge their archives. Minimizing the window is fine. Closing it pauses sync.
 
-| Действие | Управление |
+| Action | Control |
 |---|---|
-| Создать тетрадь | `⌘N` |
-| Открыть фото | `⌘O` |
-| Включить сканер | `⇧⌘S` |
-| Открыть настройки | `⌘,` |
-| Скрыть или вернуть боковую панель | `⌃⌘S` |
-| Открыть лист | Щелчок по миниатюре |
-| Листать | Стрелки вверху окна или клавиши `←` и `→` |
-| Вернуться к миниатюрам | `⌘[` или `Esc` |
-| Выделить несколько листов | `⌘` и щелчок, `Shift` для диапазона, `⌘A` для всех видимых по фильтру |
-| Переместить в корзину | `Delete` |
-| Увеличить скан | Двойной щелчок, жест масштабирования или кнопки под сканом |
-| Закрыть окно, вернуть его | `⌘W`, затем значок в Dock или `⌘1` |
+| Create a notebook | `⌘N` |
+| Open a photo | `⌘O` |
+| Start the scanner | `⇧⌘S` |
+| Open Settings | `⌘,` |
+| Toggle the sidebar | `⌃⌘S` |
+| Open a page | Click its thumbnail |
+| Turn pages | Arrows at the top of the window or `←` and `→` |
+| Return to thumbnails | `⌘[` or `Esc` |
+| Select multiple pages | `⌘`-click, `Shift` for a range, `⌘A` for all pages visible under the current filter |
+| Move to Trash | `Delete` |
+| Zoom in | Double-click, pinch or use the buttons below the scan |
+| Close and reopen the window | `⌘W`, then the Dock icon or `⌘1` |
 
-## Сканирование и поворот
+## Scanning and rotation
 
-Камера включается по команде **Сканировать**. При первом обращении macOS запрашивает разрешение. Если камер несколько, выбери источник. Звук не записывается.
+**Scan** activates the camera. macOS asks for permission on first use. Choose a source if several cameras are available. The app records no audio.
 
-Покажи целый лист или разворот. Стрелка указывает на недостающий край, солнце просит добавить света, наполовину закрашенный круг — повысить контраст бумаги с фоном. Если сверху слева появился значок паузы, удерживай тетрадь неподвижно. Полоса вдоль нижней кромки показывает, сколько времени лист остаётся в кадре. При краткой потере края полоса замирает, а рамка становится янтарной. При смене страницы отсчёт начинается заново.
+Show the entire page or spread. An arrow points to a missing edge, a sun asks for more light and a half-filled circle asks for more contrast between the paper and background. When a pause icon appears at the top left, hold the notebook still. The bar along the bottom tracks how long the page stays in view. If an edge briefly disappears, the bar pauses and the outline turns amber. Changing pages resets the timer.
 
-Из серии подтверждённых кадров сохраняется самый резкий. Разворот разделяется только при видимом сгибе. Песочные часы обозначают обработку. Дождись зелёной галочки и перелистывай. После записи есть 1,5 секунды до следующего отсчёта. Двойная стрелка означает, что этот лист уже снят.
+The app saves the sharpest frame in a confirmed sequence. It splits a spread only when the fold is visible. An hourglass indicates processing. Wait for a green checkmark before turning the page. After saving, the app waits 1.5 seconds before starting the next countdown. A double arrow means the page was already captured.
 
-Крестик справа сверху или `Esc` останавливает съёмку. При скрытии и сворачивании окна или потере камеры приложение тоже останавливает источник. Оно дожидается начатой записи и обновляет стопку.
+Click the cross at the top right or press `Esc` to stop capture. Hiding or minimizing the window or losing the camera also stops the source. The app waits for any write in progress and updates the Stack.
 
-Вкладка **Скан** показывает обработанный лист. Кнопка поворота влево сразу сохраняет поворот на 90° против часовой стрелки. Номер, тетрадь, текст, соседняя страница и оригинал сохраняются. Если в архиве есть прежние разделения, посмотри их через меню **История разделений**.
+The **Scan** tab shows the processed page. Rotate Left immediately saves a 90° counterclockwise turn. The number, notebook, text, adjacent page and original stay intact. View previous splits, if any, from **Split History**.
 
-## Текст и настройки
+## Text and settings
 
-Вкладка **Текст** показывает только Markdown при любой ширине окна. Текст можно выделить и скопировать. Если ответов несколько, выбери нужный вверху. **Оригинал** показывает общий кадр или выбранный при импорте файл. Номер с бумаги можно заменить или стереть в меню листа.
+The **Text** tab shows only Markdown at any window width. Select and copy text as needed. If several responses exist, choose one at the top. **Original** shows the shared frame or the imported file. Edit or clear the paper page number in the page menu.
 
-Справа сверху у миниатюры виден статус. До первого запроса угол свободен. Песочные часы означают очередь, вращающаяся дуга — активный запрос, строки с галочкой — готовый текст, перечёркнутые строки — пустой ответ. Нажми на янтарный значок неполного ответа или красный треугольник ошибки, чтобы узнать подробности.
+The top right of each thumbnail shows status. It stays empty until the first request. An hourglass means queued, a spinning arc means active, lines with a checkmark mean text is ready and crossed-out lines mean an empty response. Click the amber partial-response badge or red error triangle for details.
 
-Новый запрос в OpenAI платный. В настройках доступны модель, уровень рассуждения, Fast и общая инструкция. При необходимости добавь к ней инструкцию для конкретной тетради. Запись ключа создаётся в локальной Связке ключей macOS под именем `Notes Archive Buddy Local`, учётная запись `OpenAI API`. Пустое поле сохраняет прежний ключ.
+New OpenAI requests incur charges. Settings include the model, reasoning level, Fast and general instructions. You can also add instructions for each notebook. The app stores the key in the local macOS Keychain under `Notes Archive Buddy Local`, account `OpenAI API`. Leaving the field blank keeps the existing key.
 
-Подтверждение **Распознать** разрешает отправку подготовленного PNG одной стороны и инструкций. Предыдущий полный результат для тех же пикселей и настроек используется повторно. Группа обрабатывается по одному листу, только без предыдущего ответа. Пока идёт запрос, можно листать библиотеку. Правки временно недоступны. Над **Корзиной** виден ход работы. Если боковая панель свёрнута, индикатор появится на кнопке её открытия. Когда в очереди есть другие листы, квадрат в круге снимает ожидающие задания. Начатый запрос завершается, и ответ сохраняется. Текущая вкладка остаётся открытой. При ошибке или неполном ответе очередь остановится. После перезапуска отправка сама не возобновится.
+Confirming **Recognize** authorizes sending a processed PNG of one side and the instructions. The app reuses a previous complete result for identical pixels and settings. Groups run one page at a time and include only pages without a previous response. You can browse the library during a request. Editing is temporarily unavailable. Progress appears above **Trash** or on the sidebar button when collapsed. If other pages are queued, the square inside a circle cancels waiting jobs. The active request finishes and the app saves its response. The current tab stays open. An error or partial response stops the queue. Sending does not resume automatically after a restart.
 
-## Где лежат данные
+## Data locations
 
-- Локальная сборка хранит тетради, оригиналы, сканы, историю разделений и ответы внутри `~/Library/Application Support/app.notesbuddy.archive.mac/var/sessions/`. Полученные ответы записываются в `ocr/` рядом с соответствующей версией скана. Перед резервным копированием закрой приложение и копируй весь каталог вместе со скрытыми файлами.
-- Прежняя версия из меню NAB использует `~/Library/Application Support/Notes Archive Buddy/var/`. У прежней локальной сборки отдельная папка `~/Library/Application Support/Notes Archive Buddy Local/var/`. Эти две версии в синхронизации не участвуют.
-- Окно общается с дочерним процессом по двум каналам стандартного ввода и вывода. Протокол и блокировка архива находятся в [mac_engine.py](../../scripts/mac_engine.py). Браузер и его HTTP-сервер не запускаются. Для пары обработчик открывает отдельный TLS-сокет только на адресе Wi-Fi.
+- The local build stores notebooks, originals, scans, split history and responses in `~/Library/Application Support/app.notesbuddy.archive.mac/var/sessions/`. Responses go into `ocr/` alongside the corresponding scan version. Before backing up, quit the app and copy the entire directory, including hidden files.
+- The former NAB menu app uses `~/Library/Application Support/Notes Archive Buddy/var/`. The older local build uses `~/Library/Application Support/Notes Archive Buddy Local/var/`. Neither version participates in sync.
+- The window communicates with a child process through standard input and output pipes. [mac_engine.py](../../scripts/mac_engine.py) implements the protocol and archive lock. No browser or browser HTTP server starts. For pairing, the engine opens a separate TLS socket only on the Wi-Fi address.
 
-## Проверка на вымышленных данных
+## Testing with synthetic data
 
 ```sh
 make check
@@ -97,12 +97,12 @@ make test-model
 make test-mac-native
 ```
 
-`test-model` подменяет API и не требует ключей. `test-mac-native` запускает три проверки в графическом сеансе Mac.
+`test-model` mocks the API and needs no keys. `test-mac-native` runs three checks in a graphical Mac session.
 
-| Команда | Что проверяет |
+| Command | Coverage |
 |---|---|
-| `make test-mac-window` | SwiftUI, мышь и клавиатура, источник из пяти искусственных разворотов, остановка во время записи, поворот, сравнение положения элементов окна, имитация API и Связки ключей |
-| `make test-mac-bundle` | Вложенный обработчик, временный домашний каталог, JPEG, PNG, HEIC, пересборка и чтение вымышленного архива прежнего формата |
-| `make test-mac-launch` | Запуск собранного приложения через Launch Services с временным архивом, присутствие в Dock и завершение обоих процессов |
+| `make test-mac-window` | SwiftUI, mouse and keyboard, a source with five synthetic spreads, stopping during a write, rotation, window layout comparisons, mock API and Keychain |
+| `make test-mac-bundle` | Bundled engine, temporary home directory, JPEG, PNG, HEIC, rebuilding and reading a fictional legacy archive |
+| `make test-mac-launch` | Launching the built app via Launch Services with a temporary archive, Dock presence and termination of both processes |
 
-Снимки тестового окна сохраняются в `var/acceptance/macos/` вне Git. Эти проверки не измеряют качество съёмки с рук и распознавания реального почерка.
+Test window screenshots go into `var/acceptance/macos/` outside Git. These checks cannot measure handheld capture or real handwriting recognition quality.

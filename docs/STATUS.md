@@ -1,15 +1,15 @@
-# Состояние проекта
+# Project status
 
-Android и нативный Mac поддерживают автономную работу с тетрадями, импорт, сканирование, распознавание по запросу и обмен одной пары по Wi-Fi. Проект остаётся прототипом. Сохраняй отдельную резервную копию.
+Android and native Mac support offline notebook management, import, scanning, on-demand recognition and Wi-Fi sync between one pair of devices. The project is still a prototype. Keep a separate backup.
 
-## Что проверять
+## What to check
 
-- Начни с `make setup && make check`. Тесты обрабатывают вымышленные листы, проверяют корректировку границ, историю, очередь и ограничения выпуска.
-- [Проверки Mac](../native/Mac/README.md#проверка-на-вымышленных-данных) охватывают окно, установочный пакет приложения, изоляцию от старых архивов и запуск через Launch Services.
-- [Проверки телефона](../mobile/README.md#эмулятор) используют отдельный тестовый пакет. [Проверка пары](SYNC.md#автономная-проверка) воспроизводит привязку и повторный обмен на эмуляторе.
+- Start with `make setup && make check`. Tests process fictional pages and check edge adjustments, history, the queue and release safeguards.
+- [Mac checks](../native/Mac/README.md#testing-with-synthetic-data) cover the window, app bundle, isolation from older archives and startup via Launch Services.
+- [Phone checks](../mobile/README.md#emulator) use a dedicated test package. The [pairing test](SYNC.md#offline-checks) exercises pairing and repeated sync on an emulator.
 
-В `make android-test` сценарий `CarouselTest#neighbours` проверяет край соседней тетради ещё до отпускания пальца, быстрые свайпы, отмену в обе стороны и нажатие на уходящую обложку. `CarouselTest#interruptedOpen` прерывает загрузку кнопкой «Назад» и сразу открывает стопку повторно. В `CarouselTest#wideCollections` первый лист повёрнут горизонтально. Проверяем форму листа при открытии «Стопки» и «Последних сканов», клавиатурный фокус и возврат к той же обложке через стрелку и системную кнопку «Назад».
+In `make android-test`, `CarouselTest#neighbours` checks that the adjacent notebook edge appears before you lift your finger. It also covers quick swipes, cancellation in both directions and tapping a departing cover. `CarouselTest#interruptedOpen` interrupts loading with Back and immediately reopens the Stack. In `CarouselTest#wideCollections`, the first page is in landscape orientation. The test checks page proportions when opening the Stack and Recent Scans, keyboard focus and returning to the same cover using both the arrow and the system Back button.
 
-В `make android-test` сценарии `PageNumberTest` и `QueueTest` с имитацией API проверяют поворот листа, метку «авто», ручную правку и очистку номера, сохранение текста при сбое Decisions и восстановление очереди без повторного запроса. В `make test-sync-android` Mac получает автоматический номер, а после обратного обмена ручная правка имеет приоритет. Синхронизация не вызывает распознавание.
+In `make android-test`, `PageNumberTest` and `QueueTest` use a mock API to check rotation, the auto label, manually editing and clearing a number, retaining text if Decisions fails and recovering the queue without repeating a request. In `make test-sync-android`, the Mac receives the automatic number and a manual edit takes precedence on the return trip. Sync never triggers recognition.
 
-Синтетические тесты не измеряют качество реального почерка и съёмки с рук. Подпись дистрибутивов, доступность загрузки без авторизации и установку через Homebrew проверяют для конкретного [выпуска](RELEASE.md).
+Synthetic tests cannot measure real handwriting recognition or handheld capture quality. Check distribution signatures, unauthenticated downloads and Homebrew installation for each [release](RELEASE.md).

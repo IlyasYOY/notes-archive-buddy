@@ -1,60 +1,60 @@
-# Синхронизация Android и Mac по Wi-Fi
+# Wi-Fi sync between Android and Mac
 
-[Android](../mobile/README.md) · [macOS](../native/Mac/README.md) · [Что проверено](STATUS.md)
+[Android](../mobile/README.md) · [macOS](../native/Mac/README.md) · [Test coverage](STATUS.md)
 
-Android и нативное приложение для Mac поддерживают одну пару. Оба приложения хранят весь архив. Вне сети можно продолжать сканировать и разбирать тетради. Для обмена достаточно общей сети Wi-Fi с прямой связью между устройствами. Интернет и учётная запись не нужны.
+Android and the native Mac app support one pair. Both store the entire archive. You can keep scanning and organizing notebooks offline. Sync only requires a shared Wi-Fi network that allows direct connections between devices. You need neither internet access nor an account.
 
-## Первое подключение
+## First connection
 
-1. Для первой проверки возьми несколько вымышленных страниц. Если на устройствах уже есть важные записи, сохрани отдельную копию каждого архива. На Android экспортируй ZIP из настроек. На Mac закрой приложение через ⌘Q и скопируй каталог `~/Library/Application Support/app.notesbuddy.archive.mac/var/sessions/` целиком, включая скрытые файлы. Храни эти копии в закрытом месте. У preview на Android отдельный архив от обычного приложения.
-2. Подключи оба устройства к одной сети. На Mac нажми стрелки над «Корзиной» или рядом с кнопкой раскрытия боковой панели. Разреши доступ к локальной сети, если система его запросит.
-3. На Android нажми стрелки в заголовке «Тетради», слева от шестерёнки. Если Android запросит доступ к камере, разреши его. Наведи камеру на код с Mac. QR-код одноразовый, действует две минуты.
-4. Сверь восемь символов на обоих экранах. Если они совпадают, нажми «Код совпадает» на Mac. Обмен начнётся автоматически. Если код отличается, отмени подключение и создай новый QR-код.
+1. Try a few fictional pages first. If either device already holds important notes, back up each archive separately. On Android, export a ZIP from Settings. On Mac, quit with ⌘Q and copy the entire `~/Library/Application Support/app.notesbuddy.archive.mac/var/sessions/` directory, including hidden files. Keep the backups private. Android preview builds have a separate archive from the regular app.
+2. Join the same network on both devices. On Mac, click the arrows above Trash or next to the button that shows the sidebar. Allow local network access if prompted.
+3. On Android, tap the arrows to the left of the gear in the Notebooks header. Allow camera access if prompted. Point the camera at the code on the Mac. The QR code works once and expires in two minutes.
+4. Compare the eight characters on both screens. If they match, click **Codes Match** on the Mac. Sync starts automatically. If they differ, cancel pairing and generate a new QR code.
 
-Держи Android открытым и разблокированным. На Mac окно можно свернуть. Закрытие окна, переход на другое приложение на телефоне или потеря Wi-Fi приостанавливают обмен. При возвращении устройства продолжат сами. Стрелки вращаются при передаче изменений. После успешной передачи ненадолго появляется галочка. Фоновая проверка без изменений проходит незаметно. Нажми стрелки, чтобы увидеть время последнего обмена или выбрать «Обновить сейчас».
+Keep the Android app open and the phone unlocked. You can minimize the Mac window. Closing it, switching apps on the phone or losing Wi-Fi pauses sync. The devices resume automatically when you return. The arrows rotate while transferring changes. A checkmark briefly confirms success. Background checks without changes are silent. Tap the arrows to see the last sync time or choose **Sync Now**.
 
-## Что объединяется
+## What merges
 
-| Действие | Результат на обоих устройствах |
+| Action | Result on both devices |
 | --- | --- |
-| Снять разворот на телефоне и добавить фото на Mac | Оба кадра и их сканы появятся в архиве. Два самостоятельных снимка одной страницы останутся отдельными. |
-| Создать «Поездка» и « поездка » | Листы окажутся в одной тетради. Регистр и пробелы по краям не важны. Переименование распространится на второе устройство. Тетрадь из корзины останется отдельно до восстановления. |
-| Офлайн повернуть лист и на другом устройстве вписать номер | Сохранятся обе правки. Если меняли одно поле, например номер 12 и позже 14, останется 14. |
-| Вручную распознать скан | На втором устройстве появится уже полученный Markdown, включая сохранённые частичные ответы и связь с версией скана. |
-| Перенести тетрадь в корзину, затем восстановить | Восстановится группа удалённых вместе листов. Листы, удалённые ранее отдельно, останутся в корзине. |
+| Capture a spread on the phone and add a photo on the Mac | Both originals and their scans appear in the archive. Two independent photos of the same page stay separate. |
+| Create “Trip” and “ trip ” | Pages end up in one notebook. Matching ignores case and surrounding spaces. Renaming carries over to the other device. A notebook in Trash stays separate until restored. |
+| Rotate a page offline and enter its number on the other device | Both edits survive. If both edits affect the same field, such as setting the number to 12 and later to 14, 14 wins. |
+| Request recognition for a scan | The other device receives the resulting Markdown, including saved partial responses and the link to the scan version. |
+| Move a notebook to Trash and restore it | Pages deleted together return together. Pages deleted separately beforehand stay in Trash. |
 
-Передаются оригиналы, в том числе HEIC с совместимой копией для просмотра, сканы, история, дата съёмки, тетради, цвета, обложки, инструкции тетрадей, расположение листов, номера и повороты. Общие настройки модели, ключи API, очередь распознавания, диагностика и позиция просмотра остаются на устройстве. Синхронизация сама не запускает распознавание.
+Sync transfers originals (including HEIC with a compatible viewing copy), scans, history, capture dates, notebooks, colors, covers, notebook instructions, page placement, numbers and rotation. Global model settings, API keys, the recognition queue, diagnostics and viewing position stay local. Sync never starts recognition.
 
-**Корзина общая.** С момента связывания автоматическая очистка через 30 дней на Android отключена и для старых записей. После разрыва пары ручной режим сохраняется. Подтверждённая очистка удаляет соответствующие записи на обоих устройствах при ближайшем обмене. Общий кадр сохраняется, пока нужен хотя бы одному листу. Старая копия или запоздавший ответ модели не возвращают удалённый лист. Явное восстановление на другом устройстве после очистки может вернуть его, пока там остались файлы. Сохраняй резервные копии отдельно.
+**Trash is shared.** Pairing disables automatic 30-day cleanup on Android, even for older entries. Cleanup stays manual after unpairing. Once confirmed, emptying Trash removes the corresponding entries on both devices at the next sync. A shared original stays as long as any page needs it. An old copy or a late model response cannot bring back a deleted page. Explicitly restoring it on the other device after cleanup may bring it back if the files still exist there. Keep separate backups.
 
-## Отключение и повторное связывание
+## Unpairing and pairing again
 
-Нажми стрелки на любом устройстве и выбери «Разорвать пару». После подтверждения обмен остановится. Обе копии архива сохранятся. Второе устройство получит уведомление при ближайшем подключении, обычно в течение нескольких секунд. Теперь можно получить новый QR-код.
+Tap the arrows on either device and select **Unpair**. Confirm to stop sync. Both archive copies remain intact. The other device receives notice on the next connection, usually within seconds. You can now generate a new QR code.
 
-Если второе устройство недоступно, появятся песочные часы. Когда оба приложения снова откроются в общей сети, они закончат разрыв автоматически, даже после перезапуска. Ошибка сети сама по себе пару не разрывает.
+If the other device is unavailable, an hourglass appears. When both apps reopen on the same network, they finish unpairing automatically, even after a restart. A network error alone never breaks the pair.
 
-Если пара зависла после разрыва в предыдущей версии, на устройстве с оставшейся записью выбери «Разорвать пару», затем «Забыть только здесь». Это также поможет, если второе устройство потеряно или подтверждение не дошло. После локального удаления второе устройство нужно отвязать отдельно, если на нём сохранилась старая пара. Для автоматического разрыва обнови оба приложения.
+If an earlier version left a pairing behind, select **Unpair** and then **Forget on This Device** on the device that still has the pairing record. This also helps if the other device is lost or confirmation never arrived. After forgetting locally, unpair the other device separately if it still has the old record. Update both apps for automatic unpairing.
 
-## Если обмен не начался
+## If sync does not start
 
-- При включённом VPN проверь, разрешает ли он подключения к устройствам в локальной сети. Начиная с Android 0.1.22 можно оставить такой VPN включённым. Если Android запрещает соединение, проверь разрешения и настройки VPN. Менять QR-код из-за сетевого отказа не нужно. Если у приглашения истёк срок действия, создай новое.
-- Проверь, что оба приложения открыты, телефон разблокирован и устройства подключены к одной подсети Wi-Fi с IPv4. Гостевая сеть с изоляцией клиентов может запрещать прямую связь.
-- Проверь доступ к локальной сети и входящим подключениям на Mac, разрешения на телефоне и доступ к Связке ключей. После смены адреса для автоматического поиска нужен Bonjour (mDNS). Если роутер блокирует поиск и адрес изменился, подключи пару заново.
-- Заверши редактирование, импорт или съёмку. Освободи место на обоих устройствах, если его недостаточно. Дождись следующей попытки или нажми «Обновить сейчас».
+- If you use a VPN, check that it allows local network connections. Android 0.1.22 and later can work with such a VPN enabled. If Android denies the connection, check permissions and VPN settings. A network failure alone does not require a new QR code. Generate a new invitation if the old one expires.
+- Check that both apps are open, the phone is unlocked and both devices are on the same IPv4 Wi-Fi subnet. Guest networks with client isolation may block direct connections.
+- Check local network access and incoming connections on Mac, phone permissions and Keychain access. Automatic discovery after an address change requires Bonjour (mDNS). If the router blocks discovery and the address changes, pair again.
+- Finish any edits, imports or captures. Free up space on both devices as needed. Wait for the next attempt or tap **Sync Now**.
 
-## Как устроен обмен
+## How sync works
 
-Телефон проверяет, что адрес Mac находится в подсети физического Wi-Fi, при чтении QR, повторном соединении и поиске устройства. Без VPN приложение привязывает соединение к Wi-Fi. При активном VPN поверх Wi-Fi маршрут выбирает Android. Если система сообщает о мобильном транспорте VPN, потере Wi-Fi или выходе адреса Mac из подсети, приложение останавливает обмен. VPN управляет маршрутизацией трафика, и его правила могут блокировать доступ к локальным адресам.
+The phone checks that the Mac address is on the physical Wi-Fi subnet when reading the QR code, reconnecting and discovering the device. Without a VPN, the app binds the connection to Wi-Fi. With a VPN over Wi-Fi, Android chooses the route. Sync stops if the system reports cellular transport for the VPN, Wi-Fi loss or a Mac address outside the subnet. The VPN controls routing and its rules may block local addresses.
 
-Сервис Mac слушает только на адресе Wi-Fi во время связывания или при наличии пары. Телефон проверяет сертификат Mac по QR-коду. После подтверждения используются взаимная проверка сертификатов TLS, Связка ключей macOS и Android Keystore. Bonjour публикует технический идентификатор без названий тетрадей.
+The Mac service listens only on the Wi-Fi address during pairing or while paired. The phone verifies the Mac certificate against the QR code. After confirmation, the apps use mutual TLS certificate verification, macOS Keychain and Android Keystore. Bonjour advertises a technical identifier without notebook names.
 
-[Журнал](../margin/sync_log.py) хранит предшествующие версии каждого поля. Продолжение известной версии имеет приоритет. Для независимых правок сравниваются время сохранения, затем идентификаторы. При расхождении часов в офлайне порядок независимых действий может отличаться от фактического. Для двух старых версий без времени правки выбирается заполненное значение, при двух разных заполненных — значение на Mac. Альтернативы остаются в истории.
+The [log](../margin/sync_log.py) tracks earlier versions of each field. A successor to a known version takes precedence. For independent edits, the clients compare save times, then identifiers. Clock differences offline can change the apparent order of independent actions. For two older versions without edit times, a populated value wins. If both have different populated values, the Mac value wins. Alternatives remain in history.
 
-При изменениях стороны сверяют идентификаторы и перечень файлов. Передаются недостающие записи и файлы. До передачи проверяется место, до применения — контрольные суммы и версия локального архива. При изменении версии сверка повторяется. Уже проверенные файлы можно использовать после обрыва. Каждая сторона фиксирует изменения локально. Следующая встреча завершает прерванный обмен.
+When changes exist, the devices compare identifiers and file lists. They transfer missing records and files, checking available space before transfer and checksums and the local archive version before applying changes. A version change triggers another comparison. Verified files can be reused after interruption. Each side commits changes locally. The next connection completes an interrupted sync.
 
-## Автономная проверка
+## Offline checks
 
-Из корня проекта после настройки окружений macOS и Android выполни на отдельном тестовом эмуляторе с Wi-Fi и доступом к хосту через `10.0.2.2`
+Set up the macOS and Android environments. Use a dedicated test emulator with Wi-Fi and host access via `10.0.2.2`. Run these commands from the project root.
 
 ```sh
 make check
@@ -65,22 +65,22 @@ make MAC_VERSIONED=1 test-mac-native
 NAB_BUILD=26 ANDROID_SERIAL=emulator-5584 make test-sync-android
 ```
 
-Последняя команда устанавливает и очищает только `app.notesbuddy.uitest` на указанном эмуляторе. Тест запускает встроенное превью и передаёт результат чтения вымышленного QR-кода обработчику подключения. Mac использует временный архив и тестовое хранилище ключей.
+The last command installs and clears only `app.notesbuddy.uitest` on the specified emulator. The test starts the embedded preview and passes a simulated QR scan result to the pairing handler. The Mac uses a temporary archive and a test key store.
 
-Чтобы проверить экран сканирования QR-кода через CameraX, освободи порт 5584 и выполни команду ниже. Она сама запустит профиль `Phone_API_36` в режиме чтения с тестовым изображением вместо камеры и завершит эмулятор после проверки. Тест проверяет отказ в доступе к камере, повторное открытие с разрешением, разрыв пары при временно недоступном Mac и повторное подключение.
+To exercise the CameraX QR scanner, free port 5584 and run the following command. It starts the `Phone_API_36` profile in read-only mode with a test image as the camera source and shuts down the emulator afterward. The test covers denying camera access, reopening with permission, unpairing while the Mac is temporarily unavailable and reconnecting.
 
 ```sh
 NAB_BUILD=26 NAB_QR_AVD=Phone_API_36 ANDROID_SERIAL=emulator-5584 make test-sync-android
 ```
 
-## Проверка с VPN по Wi-Fi на телефоне
+## Testing a VPN over Wi-Fi on a phone
 
-Подключи по USB один тестовый телефон с разрешённой отладкой, включённым VPN и доступом к Mac в общей частной сети Wi-Fi. Проверь модель через `adb -d shell getprop ro.product.model`. Для сборки нужны Android SDK в `ANDROID_HOME` и Build Tools 35.0.0.
+Connect one test phone over USB with debugging enabled, an active VPN and access to the Mac on the same private Wi-Fi network. Check the model with `adb -d shell getprop ro.product.model`. The build requires the Android SDK in `ANDROID_HOME` and Build Tools 35.0.0.
 
 ```sh
 NAB_BUILD=26 NAB_USB_MODEL="$(adb -d shell getprop ro.product.model)" make test-sync-vpn
 ```
 
-Тест откажется запускаться, если на телефоне уже есть `app.notesbuddy.uitest` или его тестовый пакет. Он устанавливает оба временных пакета, передаёт изображение QR через USB в тестовый декодер и сверяет коды. Обмен файлами идёт по Wi-Fi. Затем тест разрывает пару с телефона, подключается по новому QR-коду и разрывает пару с Mac. На Mac используются временная папка и ключи в памяти. После проверки тест удаляет установленные им пакеты. Рабочий архив, экран блокировки и камера в тесте не участвуют.
+The test refuses to start if `app.notesbuddy.uitest` or its test package is already installed. It installs both temporary packages, sends the QR image over USB to the test decoder and compares codes. File transfers use Wi-Fi. The test then unpairs from the phone, pairs with a new QR code and unpairs from the Mac. The Mac uses a temporary directory and in-memory keys. The test removes the packages it installed. It leaves the regular archive, lock screen and camera alone.
 
-Для проверки встроенного превью с согласия владельца разблокируй телефон и добавь перед командой переменную `NAB_FOLD_CAMERA=1`. Тест открывает камеру в отдельном приложении, ждёт начала показа кадров, закрывает её и открывает повторно. Для подключения он подаёт результат чтения тестового QR-кода из файла. Затем проверяет обмен, корзину, разрыв с телефона, повторную привязку и разрыв с Mac. Кадры не записываются. Оптическое чтение кода с экрана компьютера и поиск Mac после смены адреса проверяются отдельно.
+To check the embedded preview with the owner's consent, unlock the phone and prefix the command with `NAB_FOLD_CAMERA=1`. The test opens the camera in a separate app, waits for frames to appear, closes it and opens it again. Pairing uses a test QR code decoded from a file. The test then checks sync, Trash, unpairing from the phone, pairing again and unpairing from the Mac. It saves no frames. Optical scanning from the computer display and rediscovery after a Mac address change require separate checks.

@@ -1,10 +1,10 @@
 # Notes Archive Buddy
 
-Развиваем Android и нативный Mac. Сначала прочитай README.md, docs/PRODUCT.md, docs/STATUS.md и инструкцию нужного клиента. Для синхронизации открой docs/SYNC.md, для публикации — docs/RELEASE.md.
+We develop the Android and native Mac apps. Read README.md, docs/PRODUCT.md, docs/STATUS.md and the relevant client guide first. For sync, read docs/SYNC.md. For publishing, read docs/RELEASE.md.
 
-- Работай в отдельном worktree через Make и uv. Для общего кода запусти make check и проверь оба клиента. Укажи, что пропустил. Обновляй docs/STATUS.md при изменении проверок.
-- Не открывай личный архив. Не отправляй кадры, распознанный текст, ключи и журналы во внешние сервисы или чат. Не запускай физическую камеру без отдельного согласия владельца. Используй вымышленные листы и отдельный тестовый эмулятор.
-- Только владелец запускает платное распознавание. Тестируй через make test-model с имитацией API и ключей. Автосъёмка, импорт и синхронизация не вызывают API.
-- Сохраняй оригинал и историю. Не заполняй неизвестные поля догадками или тестовыми эталонами. Не подставляй год съёмки в дату записи.
-- Храни данные под var/, веса под var/models/ вне Git. Для документации допустимы проверенные скриншоты с вымышленными данными и обезличенная статистика.
-- Не меняй ключи, настройки GitHub, видимость, историю и remote. Не делай commit, merge, push, PR, облачное окружение или выпуск без отдельного поручения. Перед публикацией проверь адреса авторов, историю, вложения, артефакты и журналы CI.
+- Work in a separate worktree using Make and uv. For shared code, run make check and verify both clients. Report any checks you skipped. Update docs/STATUS.md when checks change.
+- Never open the personal archive. Do not send frames, recognized text, keys or logs to external services or chat. Do not activate a physical camera without the owner's specific consent. Use fictional pages and a dedicated test emulator.
+- Only the owner may initiate paid recognition. Use make test-model with a mock API and mock keys. Automatic capture, import and sync must never call the API.
+- Preserve originals and history. Leave unknown fields blank. Never fill them with guesses or test expectations. Never use the capture year as the year of an entry.
+- Keep data under var/ and weights under var/models/, outside Git. Documentation may include verified screenshots of fictional data and anonymized statistics.
+- Do not change keys, GitHub settings, repository visibility, history or remotes. Commits, merges, pushes, PRs, cloud environments and releases each require explicit instructions. Before publishing, check author email addresses, history, attachments, artifacts and CI logs.

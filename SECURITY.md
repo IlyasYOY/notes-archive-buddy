@@ -1,5 +1,5 @@
-# Сообщение об уязвимости
+# Reporting a vulnerability
 
-Если доступна кнопка **Report a vulnerability**, используй [закрытый отчёт GitHub](https://github.com/IlyasYOY/notes-archive-buddy/security/advisories/new). Если она недоступна, попроси владельца через [профиль GitHub](https://github.com/IlyasYOY) указать закрытый канал. В публичной задаче допустима только просьба о контакте.
+If **Report a vulnerability** is available, file a [private GitHub report](https://github.com/IlyasYOY/notes-archive-buddy/security/advisories/new). Otherwise, ask the owner for a private channel via their [GitHub profile](https://github.com/IlyasYOY). Limit public issues to a request for contact information.
 
-Укажи платформу, версию и способ воспроизведения на вымышленных данных. Не прикладывай личные страницы, ключи, QR-коды для подключения и необработанные журналы. При утечке ключа отзови его у провайдера.
+Include the platform, version and steps to reproduce with fictional data. Omit personal pages, keys, pairing QR codes and raw logs. If a key leaks, revoke it with the provider.
