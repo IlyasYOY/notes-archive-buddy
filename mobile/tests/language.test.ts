@@ -10,6 +10,8 @@ test('language changes UI and diagnostics without changing recognition input', (
   setLanguage('en');
   try {
     assert.equal(t('Настройки'), 'Settings');
+    assert.equal(t('Включить подсветку'), 'Turn on torch');
+    assert.equal(t('Выключить подсветку'), 'Turn off torch');
     assert.equal(explanation().title, 'Partial response');
     assert.equal(errorMessage('Не видны края бумаги'), 'Paper edges not visible');
     assert.deepEqual(instructions(defaults), input);

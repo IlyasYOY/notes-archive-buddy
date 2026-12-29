@@ -22,6 +22,8 @@ The release package is `app.notesbuddy`. The local `app.notesbuddy.preview` buil
 
 ## Capturing and organizing pages
 
+For steady light, tap the lightning bolt at the top left before showing the page. **ON** means the torch is on. Tap again to turn it off. Switching cameras, opening review or import, closing the scanner or leaving the app turns it off. The button appears only when the active camera has a flash.
+
 1. Tap the round camera button at the bottom of the carousel, allow camera access and show a page or spread. Either phone orientation works. A single page needs three outer edges and the fold. Icons indicate missing edges, lighting and sharpness. The hold bar pauses if the outline briefly disappears. Losing the page or rotating the phone resets the timer.
 2. Wait for the green checkmark and vibration before turning the page. After saving, the scanner pauses for 1.5 seconds. A spread with a clear fold goes into the Stack as two pages. When uncertain, the app keeps the whole frame.
 3. The bottom-left thumbnail opens all Stack pages without a complete response, including earlier captures. Back returns to the camera. Closing the camera shows the Stack cover if there are new captures, otherwise the previous cover. Navigation waits for a frame being processed to finish saving. If saving fails, the camera stays open.
@@ -94,7 +96,7 @@ emulator @Phone_API_36 -port 5584 -read-only -no-snapshot -no-window -no-audio -
 After boot, run `NAB_BUILD=26 NAB_SECOND_CAMERA=1 ANDROID_SERIAL=emulator-5584 make android-test` in another terminal. Tests use a virtual camera, fictional pages, a mock API and separate storage. Without a second camera, omit `NAB_SECOND_CAMERA=1` and start the emulator with `-camera-front none`. This skips only the two-spread scenario. Groups run in separate processes. The database persists between `seedRestart` and `afterRestart` to test queue recovery.
 
 - `StackTest` checks sorting down to the last page, filters, restoration, write failure and returning to the correct cover after moving pages.
-- `CameraTest` covers automatic capture, quick viewing and waiting for a save before importing.
+- `CameraTest` covers automatic capture, the torch, quick viewing and waiting for a save before importing. `ScanTorchTest` checks the controller independently. The emulator tests simulate the LED.
 - `CarouselTest` covers creation at both ends, favorites, order after restart, restoration and actions on recent scans.
 - `DiagnosticTest`, `IssueUiTest` and `RetryTest` cover error handling, state after restart, the clipboard, selection and mock API call counts.
 - `EdgesTest` checks visibility of all four edge markers, absence of extra margins and error button placement.

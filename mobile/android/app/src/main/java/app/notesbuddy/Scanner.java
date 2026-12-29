@@ -39,6 +39,22 @@ final class Scanner extends FrameLayout {
       view.requestedFront = front;
     }
 
+    @Override
+    public void receiveCommand(Scanner view, String name, ReadableArray args) {
+      if (!"torch".equals(name)) {
+        super.receiveCommand(view, name, args);
+        return;
+      }
+      // A tap belongs only to the button state that was on screen.
+      if (
+        args.getInt(0) == view.torchVersion &&
+        view.torch != null &&
+        !view.exposing &&
+        view.pause.isEmpty() &&
+        view.front == view.requestedFront
+      ) view.torch.toggle();
+    }
+
     @ReactProp(name = "pause")
     public void pause(Scanner view, String reason) {
       view.pause = reason == null ? "" : reason;
@@ -89,6 +105,9 @@ final class Scanner extends FrameLayout {
   private ImageCapture shutter;
   private Preview feed;
   private ImageAnalysis analyzer;
+  private ScanTorch torch;
+  private int torchVersion;
+  static volatile ScanTorch.Lamp testLamp;
   private volatile boolean stopped, busy;
   // Camera ownership, the exposure and the archive receipt change only
   // on the UI thread. The analyser can propose, but never start, a shot.
@@ -218,6 +237,10 @@ final class Scanner extends FrameLayout {
   private void releaseCamera() {
     if (!bound) return;
     bound = false;
+    if (torch != null) {
+      torch.close();
+      torch = null;
+    }
     generation++;
     guide.clear();
     provider.unbind(feed, analyzer, shutter);
@@ -239,26 +262,47 @@ final class Scanner extends FrameLayout {
     releaseCamera();
     front = requestedFront;
     try {
-      provider.bindToLifecycle(
-        (LifecycleOwner) ctx.getCurrentActivity(),
+      var owner = (LifecycleOwner) ctx.getCurrentActivity();
+      Camera camera = provider.bindToLifecycle(
+        owner,
         front ? CameraSelector.DEFAULT_FRONT_CAMERA : CameraSelector.DEFAULT_BACK_CAMERA,
         singleStream ? new UseCase[] { feed, analyzer } : new UseCase[] { feed, analyzer, shutter }
       );
       bound = true;
       say(Stage.SEARCH);
+      attachTorch(owner, camera);
     } catch (Exception e) {
       say(Stage.CAMERA_ERROR);
     }
   }
 
+  private void attachTorch(LifecycleOwner owner, Camera camera) {
+    try {
+      var info = camera.getCameraInfo();
+      var lamp = front ? null : testLamp;
+      if (lamp == null) {
+        if (!info.hasFlashUnit()) return;
+        lamp = new ScanTorch.Lamp(info.getTorchState(), camera.getCameraControl()::enableTorch);
+      }
+      torch = new ScanTorch(owner, info.getCameraState(), lamp, state -> {
+        WritableMap value = Arguments.createMap();
+        value.putString("state", state.name());
+        value.putInt("version", ++torchVersion);
+        emit("buddyTorch", value);
+      });
+    } catch (RuntimeException unavailable) {
+      // Flash metadata is optional. Keep scanning with this camera.
+    }
+  }
+
   private void stop() {
     if (stopped) return;
+    releaseCamera();
     stopped = true;
     stats.finish(Logbook.Result.STOPPED);
     removeCallbacks(exposureTimeout);
     ctx.getSystemService(DisplayManager.class).unregisterDisplayListener(rotations);
     guide.clear();
-    if (provider != null && shutter != null) provider.unbind(feed, analyzer, shutter);
     worker.shutdown();
   }
 

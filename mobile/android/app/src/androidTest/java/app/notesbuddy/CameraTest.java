@@ -3,6 +3,9 @@ package app.notesbuddy;
 import static org.junit.Assert.*;
 
 import android.os.*;
+import androidx.camera.core.TorchState;
+import androidx.concurrent.futures.CallbackToFutureAdapter;
+import androidx.lifecycle.MutableLiveData;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.*;
@@ -24,6 +27,7 @@ public class CameraTest extends Sandbox {
 
   @After
   public void cleanup() throws Exception {
+    Scanner.testLamp = null;
     if (store != null) end();
   }
 
@@ -39,6 +43,77 @@ public class CameraTest extends Sandbox {
     Bundle log = new Bundle();
     log.putString("stream", msg + "\n");
     instr.sendStatus(0, log);
+  }
+
+  private void torchButton(String action) {
+    assertTrue(action, phone.wait(Until.hasObject(By.res("scan-torch").desc(action).enabled(true)), 6000));
+  }
+
+  @Test
+  public void torch() throws Exception {
+    var light = new MutableLiveData<>(TorchState.OFF);
+    // Only the rear LED is simulated. CameraX still owns preview, capture and binding.
+    Scanner.testLamp = new ScanTorch.Lamp(light, on ->
+      CallbackToFutureAdapter.getFuture(done -> {
+        light.setValue(on ? TorchState.ON : TorchState.OFF);
+        done.set(null);
+        return "test torch";
+      })
+    );
+    open(true);
+    tap("nav-scan");
+    scans(2);
+    hint("DUPLICATE");
+    String enable = "Включить подсветку",
+      disable = "Выключить подсветку";
+    torchButton(enable);
+    photo("torch-off");
+    tap("scan-torch");
+    torchButton(disable);
+    photo("torch-on");
+    assertEquals(TorchState.ON, (int) light.getValue());
+    phone.setOrientationLeft();
+    torchButton(disable);
+    photo("torch-wide");
+    phone.setOrientationNatural();
+    tap("scan-torch");
+    torchButton(enable);
+    tap("scan-torch");
+    torchButton(disable);
+    phone.pressHome();
+    waitUntil("background turns off light", () -> light.getValue() == TorchState.OFF, 4000);
+    openAppAgain();
+    torchButton(enable);
+    hint("DUPLICATE");
+    tap("scan-torch");
+    torchButton(disable);
+    tap("scan-preview");
+    find("deck-top");
+    assertEquals(TorchState.OFF, (int) light.getValue());
+    back();
+    torchButton(enable);
+    hint("DUPLICATE");
+    scans(2);
+    tap("scan-torch");
+    torchButton(disable);
+    if ("true".equals(InstrumentationRegistry.getArguments().getString("secondCamera"))) {
+      tap("scan-switch");
+      scans(4);
+      hint("DUPLICATE");
+      assertEquals(TorchState.OFF, (int) light.getValue());
+      if (!phone.hasObject(By.res("scan-torch"))) photo("torch-unsupported");
+      tap("scan-switch");
+      torchButton(enable);
+      // Switch on while CameraX is delivering the new spread.
+      find("scan-torch").click();
+      scans(6);
+      hint("DUPLICATE");
+      torchButton(disable);
+    }
+    tap("scan-close");
+    find("nav-scan");
+    assertEquals(TorchState.OFF, (int) light.getValue());
+    assertTrue(calls.isEmpty());
   }
 
   @Test
