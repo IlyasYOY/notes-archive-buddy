@@ -18,6 +18,8 @@ Mac-only changes in `native/` or known Mac scripts skip Android. Android-only ch
 
 ### Android scenarios
 
+In `make android-test`, `CameraTest#torch` opens the scanner from Notebooks and uses a simulated rear light with the virtual camera. It checks both button states, rotation, backgrounding, review and exit. With a second camera it also checks switching lenses and capturing another spread. `ScanTorchTest` covers repeated taps, disconnection, delayed results, failed commands and external switch-off. Verifying the LED and exposure on paper requires a phone.
+
 In `make android-test`, `CarouselTest#neighbours` checks that the adjacent notebook edge appears before you lift your finger. It also covers quick swipes, cancellation in both directions and tapping a departing cover. `CarouselTest#interruptedOpen` interrupts loading with Back and immediately reopens the Stack. In `CarouselTest#wideCollections`, the first page is in landscape orientation. The test checks page proportions when opening the Stack and Recent Scans, keyboard focus and returning to the same cover using both the arrow and the system Back button.
 
 In `make android-test`, `MotionTest#swipeHints` checks screen pixels during a drag. Horizontal actions show an icon above the stack. Vertical drags turn pages without an icon in the stack and show the corresponding action icon in the viewer. The test covers diagonal movement, reversal and cancellation without sending or deleting a scan.

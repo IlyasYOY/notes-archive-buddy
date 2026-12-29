@@ -1,15 +1,17 @@
 import { t } from './language';
-import { useEffect, useRef, useState } from 'react';
+import { ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   AppState,
   BackHandler,
   DeviceEventEmitter,
+  findNodeHandle,
   Linking,
   PermissionsAndroid,
   Pressable,
   requireNativeComponent,
   StyleSheet,
   Text,
+  UIManager,
   useWindowDimensions,
   Vibration,
   View,
@@ -21,6 +23,13 @@ import { native, Picture, green } from './ui';
 const Camera = requireNativeComponent<
   ViewProps & { front: boolean; receipt: string; pause: string; discarded: string }
 >('BuddyScanner');
+const torchActions = {
+  OFF: 'Включить подсветку',
+  ON: 'Выключить подсветку',
+  PENDING: 'Переключаю подсветку',
+  ERROR: 'Не удалось выключить подсветку. Повторить',
+} as const;
+type Torch = { state: 'HIDDEN' | keyof typeof torchActions; version: number };
 const neutral = '#17241eed',
   warning = '#764a18f0';
 const hints = {
@@ -62,6 +71,8 @@ export function Scan(props: Props) {
   const { visible, latest } = props;
   const [ready, setReady] = useState(false);
   const [front, setFront] = useState(false);
+  const [torch, setTorch] = useState<Torch>({ state: 'HIDDEN', version: 0 });
+  const camera = useRef<ComponentRef<typeof Camera>>(null);
   const [receipt, setReceipt] = useState('');
   const [lastSource, justSaved] = useState('');
   const [stage, hint] = useState<Stage>('START');
@@ -72,6 +83,11 @@ export function Scan(props: Props) {
   owner.current = props;
   const { width, height } = useWindowDimensions();
   const wide = width > height;
+  const lightState = ready && visible && !inactive && !destination ? torch.state : 'HIDDEN';
+  const lit = torch.state === 'ON';
+  const switching = torch.state === 'PENDING';
+  const failed = torch.state === 'ERROR';
+  const locked = switching || stage === 'PROCESSING';
   const [icon, hintKey, color] = hints[stage];
   const label = t(hintKey);
   const permission = stage === 'PERMISSION';
@@ -119,6 +135,7 @@ export function Scan(props: Props) {
       if (next === 'SHOT_ERROR' || next === 'CAMERA_ERROR') reset();
       hint(next);
     });
+    const light = DeviceEventEmitter.addListener('buddyTorch', (value: Torch) => setTorch(value));
     const paused = DeviceEventEmitter.addListener('buddyPaused', (next: Destination) => {
       if (next !== pending.current || !owner.current.visible) return;
       owner.current[next]();
@@ -150,6 +167,7 @@ export function Scan(props: Props) {
       live = false;
       state.remove();
       updates.remove();
+      light.remove();
       paused.remove();
       capture.remove();
     };
@@ -167,52 +185,94 @@ export function Scan(props: Props) {
         <Camera
           style={StyleSheet.absoluteFill}
           front={front}
+          ref={camera}
           receipt={receipt}
           pause={!visible ? 'hidden' : destination || (inactive ? 'hidden' : '')}
           discarded={lastSource && props.discarded(lastSource) ? lastSource : ''}
         />
       )}
-      <View style={{ position: 'absolute', top: 10, right: 12, backgroundColor: neutral, borderRadius: 25 }}>
-        <IconButton
-          name="close"
-          id="scan-close"
-          label={t('Закрыть камеру')}
-          light
-          on={() => leave('close')}
-        />
-      </View>
       <View
-        style={
-          wide
-            ? { position: 'absolute', top: 10, left: 12, maxWidth: message ? '72%' : 54 }
-            : { position: 'absolute', alignSelf: 'center', top: 10, maxWidth: '64%' }
-        }
+        style={{
+          flexDirection: 'row',
+          alignItems: 'flex-start',
+          marginTop: 10,
+          marginHorizontal: 12,
+          gap: 6,
+        }}
       >
-        <Pressable
-          disabled={!permission}
-          onPress={() => void Linking.openSettings()}
-          accessible
-          accessibilityRole={permission ? 'button' : 'image'}
-          accessibilityLiveRegion="polite"
-          accessibilityLabel={label}
-          testID={'hint-' + stage}
-          style={{
-            backgroundColor: color,
-            borderRadius: 24,
-            minHeight: 48,
-            minWidth: 48,
-            paddingHorizontal: 11,
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexDirection: 'row',
-            gap: 7,
-          }}
+        {lightState !== 'HIDDEN' ? (
+          <Pressable
+            testID="scan-torch"
+            accessibilityRole="button"
+            accessibilityState={{ disabled: locked, busy: switching }}
+            accessibilityLabel={t(torchActions[lightState])}
+            disabled={locked}
+            onPress={() =>
+              UIManager.dispatchViewManagerCommand(findNodeHandle(camera.current), 'torch', [torch.version])
+            }
+            style={({ pressed }) => ({
+              width: 82,
+              height: 48,
+              borderRadius: 24,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 4,
+              opacity: pressed ? 0.66 : 1,
+              backgroundColor: lit ? '#ffdc82' : failed ? warning : neutral,
+            })}
+          >
+            <Icon name="bolt" color={lit ? '#17241e' : 'white'} />
+            <Text
+              maxFontSizeMultiplier={1.3}
+              style={{ color: lit ? '#17241e' : 'white', fontSize: 14, fontWeight: '700' }}
+            >
+              {switching ? '…' : failed ? '!' : torch.state}
+            </Text>
+          </Pressable>
+        ) : (
+          !wide && <View style={{ width: 48 }} />
+        )}
+        <View style={{ flex: 1, alignItems: wide ? 'flex-start' : 'center' }}>
+          <Pressable
+            disabled={!permission}
+            onPress={() => void Linking.openSettings()}
+            accessible
+            accessibilityRole={permission ? 'button' : 'image'}
+            accessibilityLiveRegion="polite"
+            accessibilityLabel={label}
+            testID={'hint-' + stage}
+            style={{
+              backgroundColor: color,
+              borderRadius: 24,
+              minHeight: 48,
+              minWidth: 48,
+              paddingHorizontal: 11,
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexDirection: 'row',
+              gap: 7,
+            }}
+          >
+            <Icon name={icon} color="white" size={26} />
+            {message && (
+              <Text style={{ color: 'white', fontSize: 14, flexShrink: 1, paddingVertical: 7 }}>{label}</Text>
+            )}
+          </Pressable>
+        </View>
+        <View
+          style={{ width: lightState !== 'HIDDEN' && !message && !wide ? 82 : 48, alignItems: 'flex-end' }}
         >
-          <Icon name={icon} color="white" size={26} />
-          {message && (
-            <Text style={{ color: 'white', fontSize: 14, flexShrink: 1, paddingVertical: 7 }}>{label}</Text>
-          )}
-        </Pressable>
+          <View style={{ backgroundColor: neutral, borderRadius: 25 }}>
+            <IconButton
+              name="close"
+              id="scan-close"
+              label={t('Закрыть камеру')}
+              light
+              on={() => leave('close')}
+            />
+          </View>
+        </View>
       </View>
       <View style={{ position: 'absolute', left: 12, bottom: 12 }}>
         <Pressable
