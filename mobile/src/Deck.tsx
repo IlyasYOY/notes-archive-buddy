@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { type Bounds, sheetInsets, windowIds } from './turn';
 import { automaticNumber, numberOf, Page } from './archive';
-import { Icon, IconButton } from './Icon';
+import { Icon, IconButton, paths } from './Icon';
 import { Picture, green, ink, paper } from './ui';
 
 export type State = 'blank' | 'waiting' | 'sending' | 'done' | 'partial' | 'error';
@@ -50,6 +50,7 @@ const Surface = requireNativeComponent<
     loadedMask: number;
     room: number;
     directions: number;
+    hints: Partial<Record<Action, string>>;
     ratio: number;
     onSheet: (e: NativeSyntheticEvent<Detail>) => void;
   }
@@ -335,14 +336,31 @@ export function Sheet({
     (full ? ZOOM | TOGGLE | (locked || page.trash ? 0 : ASSIGN) : SELECT);
   const identity = faces[0];
   const names: Partial<Record<Action, string>> = full ? {} : { open: t('Открыть лист') };
+  const hints: Partial<Record<Action, string>> = {};
+  function swipe(action: Action, label: string, icon: string) {
+    names[action] = label;
+    if (!covered) hints[action] = icon;
+  }
   if (!full) names.select = t('Выбрать лист');
-  if (canTurn) names.prev = t('Предыдущий лист');
-  if (canTurn) names.next = t('Следующий лист');
-  if (flags & TOGGLE) names.toggle = t('Переключить скан и оригинал');
-  if (flags & ASSIGN) names.assign = page.book ? t('Изменить номер') : t('Перенести в тетрадь');
-  if (actions & TRASH) names.trash = t('В корзину');
-  if (actions & SEND) names.send = t('Распознать');
-  if (actions & TEXT) names.text = t('Открыть текст');
+  if (canTurn) {
+    swipe('prev', t('Предыдущий лист'), paths.edgeTop);
+    swipe('next', t('Следующий лист'), paths.edgeBottom);
+  }
+  if (flags & TOGGLE)
+    swipe(
+      'toggle',
+      t('Переключить скан и оригинал'),
+      page.image === get(id).image ? paths.original : paths.blank,
+    );
+  if (flags & ASSIGN)
+    swipe(
+      'assign',
+      page.book ? t('Изменить номер') : t('Перенести в тетрадь'),
+      page.book ? paths.number : paths.move,
+    );
+  if (actions & TRASH) swipe('trash', t('В корзину'), paths.trash);
+  if (actions & SEND) swipe('send', t('Распознать'), paths.send);
+  if (actions & TEXT) swipe('text', t('Открыть текст'), paths.text);
   return (
     <>
       <Surface
@@ -362,6 +380,7 @@ export function Sheet({
         loadedMask={mask}
         room={room}
         directions={flags}
+        hints={hints}
         onSheet={(e) => {
           const r = e.nativeEvent;
           if (r.action === 'next' && r.target !== faces[1]) return;

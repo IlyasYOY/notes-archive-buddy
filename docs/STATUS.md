@@ -10,6 +10,8 @@ Android and native Mac support offline notebook management, import, scanning, on
 
 In `make android-test`, `CarouselTest#neighbours` checks that the adjacent notebook edge appears before you lift your finger. It also covers quick swipes, cancellation in both directions and tapping a departing cover. `CarouselTest#interruptedOpen` interrupts loading with Back and immediately reopens the Stack. In `CarouselTest#wideCollections`, the first page is in landscape orientation. The test checks page proportions when opening the Stack and Recent Scans, keyboard focus and returning to the same cover using both the arrow and the system Back button.
 
+In `make android-test`, `MotionTest#swipeHints` checks screen pixels during a drag to verify that all four action icons appear above the stack. It covers diagonal movement, reversing direction, returning to the center and cancellation without sending or deleting a scan.
+
 In `make android-test`, `PageNumberTest` and `QueueTest` use a mock API to check rotation, the auto label, manually editing and clearing a number, retaining text if Decisions fails and recovering the queue without repeating a request. In `make test-sync-android`, the Mac receives the automatic number and a manual edit takes precedence on the return trip. Sync never triggers recognition.
 
 Synthetic tests cannot measure real handwriting recognition or handheld capture quality. Check distribution signatures, unauthenticated downloads and Homebrew installation for each [release](RELEASE.md).

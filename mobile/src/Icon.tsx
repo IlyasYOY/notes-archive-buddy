@@ -1,6 +1,6 @@
 import { Pressable, requireNativeComponent, ViewProps } from 'react-native';
 
-const paths = {
+export const paths = {
   star: 'M12 2L15 8.5L22 9.4L17 14.4L18.3 21.4L12 18L5.7 21.4L7 14.4L2 9.4L9 8.5Z',
   book: 'M6 3H18Q20 3 20 5V19Q20 21 18 21H6Q4 21 4 19V5Q4 3 6 3ZM8 3V21 M13 3V11L15 9L17 11V3',
   camera:

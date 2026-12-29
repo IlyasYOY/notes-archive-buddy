@@ -9,6 +9,7 @@ import com.facebook.react.bridge.*;
 import com.facebook.react.uimanager.*;
 import com.facebook.react.uimanager.annotations.ReactProp;
 import com.facebook.react.uimanager.events.RCTEventEmitter;
+import java.util.HashMap;
 import java.util.Map;
 
 /** Gesture arbiter for a single sheet. Only completed actions cross the RN bridge. */
@@ -63,6 +64,20 @@ final class SheetSurface extends FrameLayout {
     public void directions(SheetSurface v, int flags) {
       if (v.mode == HORIZ && v.flags != flags) v.release(0, 0);
       v.flags = flags;
+      v.invalidate();
+    }
+
+    @ReactProp(name = "hints")
+    public void hints(SheetSurface v, ReadableMap paths) {
+      v.hints.clear();
+      if (paths != null) {
+        var keys = paths.keySetIterator();
+        while (keys.hasNextKey()) {
+          String key = keys.nextKey();
+          v.hints.put(key, PathParser.createPathFromPathData(paths.getString(key)));
+        }
+      }
+      v.invalidate();
     }
 
     @ReactProp(name = "ratio")
@@ -118,13 +133,7 @@ final class SheetSurface extends FrameLayout {
   private String identity = "";
   private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final float density;
-  private final Path trash = PathParser.createPathFromPathData(
-    "M3 6H21 M9 6V3H15V6 M6 6L7 21H17L18 6 M10 10V17 M14 10V17"
-  );
-  private final Path read = PathParser.createPathFromPathData("M4 5H20 M4 10H20 M4 15H20 M4 20H13");
-  private final Path text = PathParser.createPathFromPathData(
-    "M3 8V3H8 M16 3H21V8 M21 16V21H16 M8 21H3V16 M8 9H16 M12 9V16"
-  );
+  private final Map<String, Path> hints = new HashMap<>();
   private final Runnable hold = () -> {
     if (mode == PENDING && has(SELECT) && steps == 0) {
       mode = CONSUMED;
@@ -204,29 +213,6 @@ final class SheetSurface extends FrameLayout {
 
   @Override
   protected void dispatchDraw(Canvas canvas) {
-    if (dragX != 0) {
-      boolean left = dragX < 0;
-      boolean active = left ? has(TRASH) : has(SEND | OPEN_TEXT);
-      if (active) {
-        float r = Math.min(1, (Math.abs(dragX) * 3) / getWidth());
-        float x = left ? getWidth() - 40 * density : 40 * density;
-        canvas.save();
-        canvas.translate(x, getHeight() / 2f);
-        canvas.scale(density * (.76f + .24f * r), density * (.76f + .24f * r));
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(left ? 0xffa03e34 : 0xff116349);
-        paint.setAlpha((int) (255 * r));
-        canvas.drawCircle(0, 0, 27, paint);
-        paint.setColor(Color.WHITE);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeJoin(Paint.Join.ROUND);
-        paint.setStrokeWidth(1.8f);
-        canvas.translate(-12, -12);
-        canvas.drawPath(left ? trash : has(OPEN_TEXT) ? read : text, paint);
-        canvas.restore();
-      }
-    }
     int count = getChildCount();
     if (count == 0 || count != faces.length) return;
     int target = position < 0 ? count - 1 : 1;
@@ -239,6 +225,44 @@ final class SheetSurface extends FrameLayout {
     } else {
       drawStack(canvas, count, p);
     }
+    // Draw in surface coordinates, above every transformed face. Settling
+    // animations retain dragX/position after the finger has already lifted.
+    drawHint(canvas);
+  }
+
+  private void drawHint(Canvas canvas) {
+    float dx = lastX - startX,
+      dy = lastY - startY;
+    String action = dragAction(dx, dy);
+    if (action == null || Math.abs(mode == HORIZ ? dx : dy) < slop) return;
+    Path icon = hints.get(action);
+    if (
+      icon == null ||
+      ("next".equals(action) && !ready(1)) ||
+      ("prev".equals(action) && !ready(faces.length - 1))
+    ) return;
+    float progress = Math.min(1, dragProgress(dx, dy));
+    float x = getWidth() / 2f,
+      y = getHeight() / 2f;
+    if (mode == HORIZ) x = dx < 0 ? getWidth() - 40 * density : 40 * density;
+    else y = dy < 0 ? getHeight() - 40 * density : 40 * density;
+    float scale = density * (.76f + .24f * progress);
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.scale(scale, scale);
+    paint.setStyle(Paint.Style.FILL);
+    paint.setColor("trash".equals(action) ? 0xffa03e34 : 0xff116349);
+    paint.setAlpha(progress >= 1 ? 255 : (int) (165 + 55 * progress));
+    canvas.drawCircle(0, 0, 27, paint);
+    paint.setColor(Color.WHITE);
+    paint.setStyle(Paint.Style.STROKE);
+    paint.setStrokeCap(Paint.Cap.ROUND);
+    paint.setStrokeJoin(Paint.Join.ROUND);
+    paint.setStrokeWidth(1.8f);
+    if (progress >= 1) canvas.drawCircle(0, 0, 26, paint);
+    canvas.translate(-12, -12);
+    canvas.drawPath(icon, paint);
+    canvas.restore();
   }
 
   private void drawFace(Canvas c, int index, float x, float y, float scale, float angle) {
@@ -384,6 +408,7 @@ final class SheetSurface extends FrameLayout {
     removeCallbacks(hold);
     if (tracker != null) tracker.recycle();
     tracker = null;
+    if (mode == HORIZ || mode == VERT) invalidate();
     mode = IDLE;
     peak = grab = 0;
     crossed = false;
@@ -477,25 +502,37 @@ final class SheetSurface extends FrameLayout {
     animateTurn(speed);
   }
 
-  private int turn(float dy, float speed) {
-    int direction = has(ZOOM) ? (dy > 0 ? ASSIGN : TOGGLE) : (dy > 0 ? NEXT : PREV);
-    if (mode != VERT || !has(direction)) return 0;
-    float distance = Math.abs(dy);
-    boolean flick =
-      distance >= 3 * slop &&
-      distance >= peak * .8f &&
-      dy * speed > 0 &&
-      Math.abs(speed) > Math.max(minFling, getHeight() * .8f);
-    return distance >= getHeight() * .25f || flick ? (dy > 0 ? 1 : -1) : 0;
-  }
-
-  private String horizontalAction(float dx) {
-    if (mode == HORIZ && Math.abs(dx) >= getWidth() / 3f) {
+  // Use the locked axis for the hint, threshold feedback and release.
+  private String dragAction(float dx, float dy) {
+    if (mode == HORIZ && dx != 0) {
       if (dx < 0) return has(TRASH) ? "trash" : null;
       if (has(OPEN_TEXT)) return "text";
       if (has(SEND)) return "send";
     }
+    if (mode == VERT && dy != 0) {
+      if (has(ZOOM)) {
+        if (dy > 0) return has(ASSIGN) ? "assign" : null;
+        return has(TOGGLE) ? "toggle" : null;
+      }
+      if (dy > 0) return has(NEXT) ? "next" : null;
+      return has(PREV) ? "prev" : null;
+    }
     return null;
+  }
+
+  private float dragProgress(float dx, float dy) {
+    return mode == HORIZ ? Math.abs(dx) / (getWidth() / 3f) : Math.abs(dy) / (getHeight() * .25f);
+  }
+
+  private boolean flick(float dy, float speed) {
+    float distance = Math.abs(dy);
+    return (
+      mode == VERT &&
+      distance >= 3 * slop &&
+      distance >= peak * .8f &&
+      dy * speed > 0 &&
+      Math.abs(speed) > Math.max(minFling, getHeight() * .8f)
+    );
   }
 
   @Override
@@ -543,9 +580,8 @@ final class SheetSurface extends FrameLayout {
           panY += y - lastY;
           bound();
         } else if (mode == HORIZ || mode == VERT) {
-          if (mode == HORIZ) dragX = has(dx < 0 ? TRASH : SEND | OPEN_TEXT)
-            ? dx
-            : limit(dx / 5, 22 * density);
+          String action = dragAction(dx, dy);
+          if (mode == HORIZ) dragX = action != null ? dx : limit(dx / 5, 22 * density);
           else {
             peak = Math.max(peak, Math.abs(dy));
             if (steps == 0 && awaiting == null) {
@@ -553,7 +589,7 @@ final class SheetSurface extends FrameLayout {
               else position = limit(grab + dy / Math.max(1, getHeight()), .94f);
             }
           }
-          boolean ready = horizontalAction(dx) != null || turn(dy, 0) != 0;
+          boolean ready = action != null && dragProgress(dx, dy) >= 1;
           if (ready && !crossed) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
           crossed = ready;
           invalidate();
@@ -568,7 +604,6 @@ final class SheetSurface extends FrameLayout {
         if (mode == PENDING && Math.abs(dy) >= slop && Math.abs(dy) > 1.2f * Math.abs(dx)) {
           mode = VERT;
         }
-        String event = horizontalAction(dx);
         boolean tap = mode == PENDING && Math.hypot(dx, dy) < slop;
         float speed = 0;
         if (tracker != null) {
@@ -580,13 +615,10 @@ final class SheetSurface extends FrameLayout {
           if (ms <= 160 && speed * dy >= 0 && Math.abs(average) > Math.abs(speed)) speed = average;
         }
         boolean idle = steps == 0 && awaiting == null;
-        int vertical = turn(dy, speed);
-        if (has(ZOOM) && vertical != 0) {
-          event = vertical > 0 ? "assign" : "toggle";
-          vertical = 0;
-        }
+        String event = dragProgress(dx, dy) >= 1 || flick(dy, speed) ? dragAction(dx, dy) : null;
+        int vertical = "next".equals(event) ? 1 : "prev".equals(event) ? -1 : 0;
         release(vertical, speed);
-        if (!idle) break;
+        if (!idle || vertical != 0) break;
         if (event != null) emit(event);
         else if (tap) performClick();
         break;

@@ -2,6 +2,8 @@ package app.notesbuddy;
 
 import static org.junit.Assert.*;
 
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.*;
@@ -271,17 +273,84 @@ public class MotionTest extends Sandbox {
   }
 
   private void touch(Rect b, long start, int action, float dy) {
+    touch(b, start, action, 0, dy);
+  }
+
+  private void touch(Rect b, long start, int action, float dx, float dy) {
     var e = MotionEvent.obtain(
       start,
       SystemClock.uptimeMillis(),
       action,
-      b.centerX(),
+      b.centerX() + dx * b.width(),
       b.centerY() + dy * b.height(),
       0
     );
     e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
     instr.getUiAutomation().injectInputEvent(e, true);
     e.recycle();
+  }
+
+  // Inspect the composited screen while the finger is still down. A view
+  // hierarchy check cannot tell whether the backing sheets hid the icon.
+  private void hint(Rect b, int xSide, int ySide, boolean visible) {
+    SystemClock.sleep(120);
+    float d = context.getResources().getDisplayMetrics().density;
+    int x = b.centerX() + xSide * Math.round(b.width() / 2f - 40 * d);
+    int y = b.centerY() + ySide * Math.round(b.height() / 2f - 40 * d);
+    int radius = Math.round(14 * d);
+    Bitmap screen = instr.getUiAutomation().takeScreenshot();
+    int fill = 0,
+      white = 0;
+    try {
+      for (int i = x - radius; i < x + radius; i++) {
+        for (int j = y - radius; j < y + radius; j++) {
+          int pixel = screen.getPixel(i, j);
+          int tint = Color.red(pixel) - Color.green(pixel);
+          if (xSide > 0 ? tint > 45 : tint < -45) fill++;
+          if (Color.red(pixel) > 245 && Color.green(pixel) > 245 && Color.blue(pixel) > 245) white++;
+        }
+      }
+    } finally {
+      screen.recycle();
+    }
+    assertEquals("action circle at " + x + "," + y, visible, fill > 2 * radius * radius);
+    if (visible) assertTrue("white action glyph", white > 20 * d * d);
+  }
+
+  @Test
+  public void swipeHints() throws Exception {
+    Rect b = stack(4);
+    long start = SystemClock.uptimeMillis();
+    touch(b, start, MotionEvent.ACTION_DOWN, 0);
+    try {
+      touch(b, start, MotionEvent.ACTION_MOVE, -.39f, 0);
+      hint(b, 1, 0, true);
+      touch(b, start, MotionEvent.ACTION_MOVE, .39f, 0);
+      hint(b, 1, 0, false);
+      hint(b, -1, 0, true);
+    } finally {
+      touch(b, start, MotionEvent.ACTION_CANCEL, .39f, 0);
+    }
+    hint(b, -1, 0, false);
+
+    start = SystemClock.uptimeMillis();
+    touch(b, start, MotionEvent.ACTION_DOWN, 0);
+    try {
+      // Both distances pass their thresholds, but the diagonal locks vertically.
+      touch(b, start, MotionEvent.ACTION_MOVE, .35f, -.35f);
+      hint(b, 0, 1, true);
+      hint(b, -1, 0, false);
+      touch(b, start, MotionEvent.ACTION_MOVE, .35f);
+      hint(b, 0, 1, false);
+      hint(b, 0, -1, true);
+      touch(b, start, MotionEvent.ACTION_MOVE, 0);
+      hint(b, 0, -1, false);
+    } finally {
+      touch(b, start, MotionEvent.ACTION_UP, 0);
+    }
+    expect("deck-top", 1);
+    assertTrue(calls.isEmpty());
+    assertEquals(0, count("SELECT count(*) FROM targets WHERE trashed>0"));
   }
 
   @Test
