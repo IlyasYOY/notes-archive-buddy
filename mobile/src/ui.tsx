@@ -74,6 +74,7 @@ export function Btn({
   quiet = false,
   danger = false,
   disabled = false,
+  inert = false,
   active = false,
   wide = false,
   testID,
@@ -84,6 +85,7 @@ export function Btn({
   quiet?: boolean;
   danger?: boolean;
   disabled?: boolean;
+  inert?: boolean;
   active?: boolean;
   wide?: boolean;
   testID?: string;
@@ -93,7 +95,9 @@ export function Btn({
       accessibilityRole="button"
       accessibilityLabel={label}
       testID={testID}
-      disabled={disabled}
+      accessible={!inert}
+      focusable={!inert}
+      disabled={disabled || inert}
       onPress={on}
       style={({ pressed }) => [
         s.button,
@@ -153,15 +157,17 @@ export function Field({
 export function Header({
   title,
   back,
+  inert,
   children,
 }: {
   title: string;
   back?: Action;
+  inert?: boolean;
   children?: React.ReactNode;
 }) {
   return (
     <View style={s.header}>
-      {back && <IconButton name="back" label="Назад" on={back} />}
+      {back && <IconButton name="back" label="Назад" on={back} inert={inert} />}
       <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68} style={s.title}>
         {title}
       </Text>

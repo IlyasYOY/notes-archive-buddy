@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { sheetInsets } from './turn';
 import type { Library, Page } from './archive';
@@ -181,6 +181,7 @@ export function Cover({ index, id, width }: { index: Library; id: string; width:
 type Props = {
   index: Library;
   shelf: Shelf;
+  active: boolean;
   previews: Previews;
   open: (id: string) => void;
   organize: () => void;
@@ -190,16 +191,50 @@ export function Carousel(props: Props) {
   const [box, measure] = useState({ width: 0, height: 0 });
   return (
     <View style={{ flex: 1, overflow: 'hidden' }} onLayout={(e) => measure(e.nativeEvent.layout)}>
-      {box.width > 0 && box.height > 0 && (
-        <Track key={props.shelf.current + ':' + box.width + ':' + box.height} {...props} {...box} />
-      )}
+      {box.width > 0 && box.height > 0 && <Track key={box.width + ':' + box.height} {...props} {...box} />}
     </View>
+  );
+}
+
+// Use the card's place on the whole shelf. Changing focus after a swipe
+// doesn't move the track or replace the native animation of a visible card.
+function Slide({
+  offset,
+  index,
+  stride,
+  active,
+  children,
+}: {
+  offset: Animated.Value;
+  index: number;
+  stride: number;
+  active: boolean;
+  children: React.ReactNode;
+}) {
+  const transform = useMemo(() => {
+    const translateX = Animated.add(offset, index * stride);
+    const scale = translateX.interpolate({
+      inputRange: [-stride, 0, stride],
+      outputRange: [0.88, 1, 0.88],
+      extrapolate: 'clamp',
+    });
+    return [{ translateX }, { scale }];
+  }, [offset, index, stride]);
+  return (
+    <Animated.View
+      pointerEvents={active ? 'auto' : 'none'}
+      importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+      style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', transform }]}
+    >
+      {children}
+    </Animated.View>
   );
 }
 
 function Track({
   index,
   shelf,
+  active,
   previews,
   open,
   organize,
@@ -211,25 +246,37 @@ function Track({
   const pos = keys.indexOf(current);
   const w = Math.max(52, Math.min(width * 0.69, (height - 54) / 1.38, 335));
   const stride = width * 0.5 + w * 0.44 - Math.min(14, width * 0.04);
-  const offset = useRef(new Animated.Value(0)).current;
+  const center = -pos * stride;
+  const [offset] = useState(() => new Animated.Value(center));
   const busy = useRef(false);
-  const live = useRef(keys);
-  live.current = keys;
-  useEffect(() => () => offset.stopAnimation(), [offset]);
+  const live = useRef({ keys, id: current, active });
+  live.current = { keys, id: current, active };
+  // A press can start on a departing cover and finish after the snap.
+  function canPress(id: string) {
+    return !busy.current && live.current.active && live.current.id === id;
+  }
+  useLayoutEffect(() => {
+    // Also follow insertions, removals and programmatic focus changes.
+    offset.setValue(center);
+    busy.current = false;
+    return () => offset.stopAnimation();
+  }, [offset, center, current]);
   function settle(by: number) {
     const next = keys[pos + by];
     const change = by !== 0 && !!next;
     busy.current = true;
     Animated.timing(offset, {
-      toValue: change ? -by * stride : 0,
+      toValue: change ? -(pos + by) * stride : center,
       duration: change ? 275 : 190,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start(({ finished }) => {
-      busy.current = false;
       if (!finished) return;
-      if (change && live.current.includes(next)) show(next);
-      else offset.setValue(0);
+      if (change && live.current.keys.includes(next)) show(next);
+      else {
+        offset.setValue(center);
+        busy.current = false;
+      }
     });
   }
   // Include movement before the child Pressable hands the gesture to the track.
@@ -246,49 +293,40 @@ function Track({
     onPanResponderMove: ({ nativeEvent: e }) => {
       const dx = e.pageX - start.current.x;
       const edge = (pos === 0 && dx > 0) || (pos === keys.length - 1 && dx < 0);
-      offset.setValue(edge ? dx * 0.13 : Math.max(-stride, Math.min(stride, dx)));
+      offset.setValue(center + (edge ? dx * 0.13 : Math.max(-stride, Math.min(stride, dx))));
     },
     onPanResponderRelease: ({ nativeEvent: e }, g) => settle(step(e.pageX - start.current.x, g.vx, width)),
     onPanResponderTerminate: () => settle(0),
   });
   return (
     <View testID="carousel" style={{ flex: 1 }} {...pan.panHandlers}>
-      {[-1, 0, 1].map((i) => {
+      {/* The next card's far neighbour enters the viewport before release. */}
+      {[-2, -1, 0, 1, 2].map((i) => {
         const id = keys[pos + i];
         if (!id) return null;
+        const enabled = active && i === 0;
         const add = id === FIRST || id === LAST;
         const collection = id === STACK || id === RECENT ? id : null;
         const system = collection && systemCovers[collection];
         const scan = collection ? index.page(previews[collection]) : null;
         const title = add ? 'Создать тетрадь' : (system?.name ?? index.book(id).name);
-        const x = Animated.add(offset, i * stride);
-        const scale = x.interpolate({
-          inputRange: [-stride, 0, stride],
-          outputRange: [0.88, 1, 0.88],
-          extrapolate: 'clamp',
-        });
         return (
-          <Animated.View
-            key={id}
-            pointerEvents={i === 0 ? 'auto' : 'none'}
-            importantForAccessibility={i === 0 ? 'auto' : 'no-hide-descendants'}
-            style={[
-              StyleSheet.absoluteFill,
-              { alignItems: 'center', justifyContent: 'center', transform: [{ translateX: x }, { scale }] },
-            ]}
-          >
+          <Slide key={id} offset={offset} index={pos + i} stride={stride} active={enabled}>
             <Pressable
               testID={i === 0 ? 'card-' + id : undefined}
+              accessible={enabled}
+              focusable={enabled}
+              disabled={!enabled}
               accessibilityLabel={title}
               accessibilityRole="button"
               onPress={() => {
-                if (!busy.current) add ? create() : open(id);
+                if (canPress(id)) add ? create() : open(id);
               }}
               onLongPress={
                 add || system
                   ? undefined
                   : () => {
-                      if (!busy.current) organize();
+                      if (canPress(id)) organize();
                     }
               }
               style={({ pressed }) => ({ alignItems: 'center', opacity: pressed ? 0.86 : 1 })}
@@ -364,7 +402,7 @@ function Track({
                 </Text>
               )}
             </Pressable>
-          </Animated.View>
+          </Slide>
         );
       })}
     </View>

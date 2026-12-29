@@ -102,8 +102,10 @@ export default function App() {
   function list(key: string, all: string[]) {
     return collectionView(key, all, filters[key] ?? null, positions, done, onShelf ? undefined : visit);
   }
-  const looseView = list(STACK, onShelf || origin === STACK ? stack : []);
-  const recentView = list(RECENT, onShelf || origin === RECENT ? recent : []);
+  // Both covers stay mounted behind an open collection.
+  const withShelf = onShelf || origin === STACK || origin === RECENT;
+  const looseView = list(STACK, withShelf ? stack : []);
+  const recentView = list(RECENT, withShelf ? recent : []);
   const {
     ids,
     filter,

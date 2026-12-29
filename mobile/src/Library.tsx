@@ -1,11 +1,12 @@
+import { useLayoutEffect, useState } from 'react';
 import { WifiBadge, Wifi } from './Wifi';
 import { Carousel } from './Carousel';
 import type { Filter, Previews } from './shelf';
 import type { Shelf } from './useShelf';
-import { Alert, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Library as Index } from './archive';
 import { IconButton } from './Icon';
-import { Btn, Empty, Header, styles as s, Picture, ink } from './ui';
+import { Btn, Empty, Header, styles as s, Picture, ink, paper } from './ui';
 import { Deck, SheetHandler, State } from './Deck';
 export type Location = 'shelf' | 'recent' | 'book' | 'stack' | 'trash' | 'quick';
 
@@ -39,8 +40,69 @@ type Commands = {
   organize: () => void;
   anchor: React.RefObject<View | null>;
 };
-export function Landing({
-  wifi,
+export function Landing(props: Collection & Commands) {
+  const { origin, index, wifi, settings, review, shelf, previews, bookOpen, organize, create, scan } = props;
+  const home = origin === 'shelf';
+  const [opening, setOpening] = useState(false);
+  useLayoutEffect(() => {
+    if (!opening) return;
+    // Back can interrupt a decode. Never reuse the previous visit's deadline.
+    if (home) {
+      setOpening(false);
+      return;
+    }
+    // A missing or unreadable image must never block navigation.
+    const fallback = setTimeout(() => setOpening(false), 900);
+    return () => clearTimeout(fallback);
+  }, [opening, home]);
+  if (!home && origin !== 'stack' && origin !== 'recent') return <CollectionScreen {...props} />;
+
+  // Keep the measured covers for Back. On entry, reveal the whole screen
+  // together once the front scan (which may decode last) has its dimensions.
+  return (
+    <>
+      <View
+        style={{ flex: 1, opacity: home || opening ? 1 : 0 }}
+        pointerEvents={home ? 'auto' : 'none'}
+        importantForAccessibility={home ? 'auto' : 'no-hide-descendants'}
+      >
+        <Header title="Тетради">
+          <WifiBadge wifi={wifi} inert={!home} />
+          <IconButton name="settings" label="Настройки" on={settings} inert={!home} />
+        </Header>
+        {index.conflicts.length > 0 && (
+          <Btn label={'Проверить изменения · ' + index.conflicts.length} on={review} inert={!home} />
+        )}
+        <Carousel
+          index={index}
+          shelf={shelf}
+          active={home}
+          previews={previews}
+          open={(id) => {
+            if (id === 'stack' || id === 'recent') setOpening(true);
+            bookOpen(id);
+          }}
+          organize={organize}
+          create={create}
+        />
+        <View style={{ alignItems: 'center', paddingTop: 6, paddingBottom: 16 }}>
+          <IconButton name="camera" id="nav-scan" label="Скан" floating primary on={scan} inert={!home} />
+        </View>
+      </View>
+      {!home && (
+        <View
+          style={[StyleSheet.absoluteFill, { backgroundColor: paper, opacity: opening ? 0 : 1 }]}
+          pointerEvents={opening ? 'none' : 'auto'}
+          importantForAccessibility={opening ? 'no-hide-descendants' : 'auto'}
+        >
+          <CollectionScreen {...props} ready={opening ? () => setOpening(false) : undefined} />
+        </View>
+      )}
+    </>
+  );
+}
+
+function CollectionScreen({
   covered,
   origin,
   index,
@@ -50,29 +112,24 @@ export function Landing({
   status,
   act,
   close,
-  settings,
-  create,
-  review,
-  bookOpen,
   edit,
   openCover,
-  scan,
   filter,
   canFilter,
   changeFilter,
   purge,
   restoreBook,
-  shelf,
-  previews,
-  organize,
   anchor,
-}: Collection & Commands) {
+  ready,
+}: Collection & Commands & { ready?: () => void }) {
   const { height } = useWindowDimensions();
+  const opening = !!ready;
   const deck =
     ids.length > 0 ? (
       <Deck
         key={origin + book + filter}
-        covered={covered}
+        covered={covered || opening}
+        ready={ready}
         ids={ids}
         get={index.page}
         status={status}
@@ -81,29 +138,6 @@ export function Landing({
         anchor={anchor}
       />
     ) : null;
-  if (origin === 'shelf')
-    return (
-      <>
-        <Header title="Тетради">
-          <WifiBadge wifi={wifi} />
-          <IconButton name="settings" label="Настройки" on={settings} />
-        </Header>
-        {index.conflicts.length > 0 && (
-          <Btn label={'Проверить изменения · ' + index.conflicts.length} on={review} />
-        )}
-        <Carousel
-          index={index}
-          shelf={shelf}
-          previews={previews}
-          open={bookOpen}
-          organize={organize}
-          create={create}
-        />
-        <View style={{ alignItems: 'center', paddingTop: 6, paddingBottom: 16 }}>
-          <IconButton name="camera" id="nav-scan" label="Скан" floating primary on={scan} />
-        </View>
-      </>
-    );
   const volume = index.book(book);
   const trash = origin === 'trash',
     quick = origin === 'quick',
@@ -133,7 +167,7 @@ export function Landing({
     );
   return (
     <>
-      <Header title={title} back={close}>
+      <Header title={title} back={close} inert={opening}>
         {trash && (ids.length > 0 || deletedBooks) && (
           <IconButton name="trash" id="trash-clear" danger label="Очистить корзину" on={confirm} />
         )}
@@ -194,6 +228,7 @@ export function Landing({
               <IconButton
                 name="pending"
                 id="filter-pending"
+                inert={opening}
                 label="Нераспознанное"
                 active={filter === 'pending'}
                 on={() => toggle('pending')}
@@ -201,6 +236,7 @@ export function Landing({
               <IconButton
                 name="done"
                 id="filter-done"
+                inert={opening}
                 label="Распознано"
                 active={filter === 'done'}
                 on={() => toggle('done')}

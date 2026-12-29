@@ -75,6 +75,7 @@ export function IconButton({
   id,
   active,
   disabled,
+  inert,
   danger,
   primary,
   floating,
@@ -86,6 +87,7 @@ export function IconButton({
   id?: string;
   active?: boolean;
   disabled?: boolean;
+  inert?: boolean;
   danger?: boolean;
   primary?: boolean;
   floating?: boolean;
@@ -97,7 +99,9 @@ export function IconButton({
       accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ selected: active, disabled: !!disabled }}
-      disabled={disabled}
+      accessible={!inert}
+      focusable={!inert}
+      disabled={disabled || inert}
       onPress={on}
       style={({ pressed }) => [
         {

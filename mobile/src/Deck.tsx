@@ -339,6 +339,7 @@ export function Sheet({
       <Surface
         testID={full ? 'viewer-image' : 'deck-top'}
         style={StyleSheet.absoluteFill}
+        focusable={!covered}
         accessible
         accessibilityLabel={labelFor(page, state)}
         accessibilityRole={full ? 'image' : 'button'}
@@ -383,13 +384,20 @@ export function Sheet({
 }
 export function Deck({
   covered,
+  ready,
   ids,
   get,
   status,
   top,
   act,
   anchor,
-}: Source & { covered: boolean; top: string; act: SheetHandler; anchor: React.RefObject<View | null> }) {
+}: Source & {
+  covered: boolean;
+  ready?: () => void;
+  top: string;
+  act: SheetHandler;
+  anchor: React.RefObject<View | null>;
+}) {
   const [extent, resize] = useState({ width: 0, height: 0 });
   const i = Math.max(ids.indexOf(top), 0);
   const front = ids[i];
@@ -413,6 +421,7 @@ export function Deck({
         >
           <Sheet
             covered={covered}
+            ready={ready}
             id={front}
             room={extent.height / h}
             bounds={{ width: w, height: h }}

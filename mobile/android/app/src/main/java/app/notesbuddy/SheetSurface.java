@@ -53,6 +53,12 @@ final class SheetSurface extends FrameLayout {
       v.invalidate();
     }
 
+    // This clickable native surface also receives hardware keyboard events.
+    @ReactProp(name = "focusable", defaultBoolean = true)
+    public void focusable(SheetSurface v, boolean enabled) {
+      v.setFocusable(enabled);
+    }
+
     @ReactProp(name = "directions")
     public void directions(SheetSurface v, int flags) {
       if (v.mode == HORIZ && v.flags != flags) v.release(0, 0);
