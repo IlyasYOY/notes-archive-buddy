@@ -64,6 +64,10 @@ public class OverviewTest extends Sandbox {
   }
 
   private void touch(long start, int action, Rect b, float span, float drift) {
+    touch(start, action, b, span, drift, 0);
+  }
+
+  private void touch(long start, int action, Rect b, float span, float drift, int flags) {
     int n = action == ACTION_DOWN || action == ACTION_UP ? 1 : 2;
     var props = new PointerProperties[n];
     var coords = new PointerCoords[n];
@@ -91,7 +95,7 @@ public class OverviewTest extends Sandbox {
       0,
       0,
       InputDevice.SOURCE_TOUCHSCREEN,
-      0
+      flags
     );
     assertTrue(instr.getUiAutomation().injectInputEvent(e, true));
     e.recycle();
@@ -247,6 +251,18 @@ public class OverviewTest extends Sandbox {
     top(1);
     pinch(.61f, 0, false, false);
     top(1);
+    if (android.os.Build.VERSION.SDK_INT >= 33) {
+      Rect b = find("deck-top").getVisibleBounds();
+      long start = SystemClock.uptimeMillis();
+      touch(start, ACTION_DOWN, b, .68f, 0);
+      touch(start, ACTION_POINTER_DOWN | (1 << ACTION_POINTER_INDEX_SHIFT), b, .68f, 0);
+      touch(start, ACTION_MOVE, b, .23f, 0);
+      SystemClock.sleep(340);
+      touch(start, ACTION_POINTER_UP | (1 << ACTION_POINTER_INDEX_SHIFT), b, .23f, 0, FLAG_CANCELED);
+      touch(start, ACTION_UP, b, .23f, 0);
+      SystemClock.sleep(550);
+      top(1);
+    }
     pinch(.23f, 0, true, false);
     top(1);
     pinch(.23f, 0, false, true);

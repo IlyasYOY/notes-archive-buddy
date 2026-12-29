@@ -2,6 +2,7 @@ package app.notesbuddy;
 
 import android.animation.*;
 import android.graphics.*;
+import android.os.Build;
 import android.view.*;
 import android.widget.FrameLayout;
 import androidx.core.graphics.PathParser;
@@ -648,7 +649,8 @@ final class SheetSurface extends FrameLayout {
       case MotionEvent.ACTION_POINTER_UP:
         if (mode == MULTI) {
           trackPinch(e);
-          finishPinch((e.getFlags() & MotionEvent.FLAG_CANCELED) == 0, e.getEventTime());
+          boolean canceled = Build.VERSION.SDK_INT >= 33 && (e.getFlags() & MotionEvent.FLAG_CANCELED) != 0;
+          finishPinch(!canceled, e.getEventTime());
           mode = CONSUMED;
         }
         break;

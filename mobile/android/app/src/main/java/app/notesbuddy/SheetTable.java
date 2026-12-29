@@ -1,6 +1,7 @@
 package app.notesbuddy;
 
 import android.animation.*;
+import android.content.Context;
 import android.graphics.Canvas;
 import android.os.SystemClock;
 import android.view.*;
@@ -56,7 +57,7 @@ final class SheetTable extends FrameLayout implements ReactPointerEventsView {
     return !reduced && ValueAnimator.areAnimatorsEnabled();
   }
 
-  SheetTable(ThemedReactContext context) {
+  public SheetTable(Context context) {
     super(context);
   }
 
@@ -99,12 +100,8 @@ final class SheetTable extends FrameLayout implements ReactPointerEventsView {
     Arrays.fill(layers, null);
     header = footer = null;
     invalidate();
-    if (phase.equals("closing")) {
-      ((ThemedReactContext) getContext()).getJSModule(RCTEventEmitter.class).receiveEvent(
-        getId(),
-        "topFolded",
-        Arguments.createMap()
-      );
+    if (phase.equals("closing") && getContext() instanceof ThemedReactContext context) {
+      context.getJSModule(RCTEventEmitter.class).receiveEvent(getId(), "topFolded", Arguments.createMap());
     }
   }
 
