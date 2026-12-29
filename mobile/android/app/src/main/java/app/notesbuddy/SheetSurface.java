@@ -236,11 +236,7 @@ final class SheetSurface extends FrameLayout {
     String action = dragAction(dx, dy);
     if (action == null || Math.abs(mode == HORIZ ? dx : dy) < slop) return;
     Path icon = hints.get(action);
-    if (
-      icon == null ||
-      ("next".equals(action) && !ready(1)) ||
-      ("prev".equals(action) && !ready(faces.length - 1))
-    ) return;
+    if (icon == null) return;
     float progress = Math.min(1, dragProgress(dx, dy));
     float x = getWidth() / 2f,
       y = getHeight() / 2f;

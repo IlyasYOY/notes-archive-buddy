@@ -343,8 +343,9 @@ export function Sheet({
   }
   if (!full) names.select = t('Выбрать лист');
   if (canTurn) {
-    swipe('prev', t('Предыдущий лист'), paths.edgeTop);
-    swipe('next', t('Следующий лист'), paths.edgeBottom);
+    // The page turn itself shows navigation. Keep both accessibility actions.
+    names.prev = t('Предыдущий лист');
+    names.next = t('Следующий лист');
   }
   if (flags & TOGGLE)
     swipe(
