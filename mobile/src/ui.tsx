@@ -157,15 +157,17 @@ export function Field({
 export function Header({
   title,
   back,
+  inert,
   children,
 }: {
   title: string;
   back?: Action;
+  inert?: boolean;
   children?: React.ReactNode;
 }) {
   return (
     <View style={s.header}>
-      {back && <IconButton name="back" label="Назад" on={back} />}
+      {back && <IconButton name="back" label="Назад" on={back} inert={inert} />}
       <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68} style={s.title}>
         {title}
       </Text>

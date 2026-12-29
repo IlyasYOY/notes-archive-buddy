@@ -123,11 +123,12 @@ function CollectionScreen({
   ready,
 }: Collection & Commands & { ready?: () => void }) {
   const { height } = useWindowDimensions();
+  const opening = !!ready;
   const deck =
     ids.length > 0 ? (
       <Deck
         key={origin + book + filter}
-        covered={covered}
+        covered={covered || opening}
         ready={ready}
         ids={ids}
         get={index.page}
@@ -166,7 +167,7 @@ function CollectionScreen({
     );
   return (
     <>
-      <Header title={title} back={close}>
+      <Header title={title} back={close} inert={opening}>
         {trash && (ids.length > 0 || deletedBooks) && (
           <IconButton name="trash" id="trash-clear" danger label="Очистить корзину" on={confirm} />
         )}
@@ -227,6 +228,7 @@ function CollectionScreen({
               <IconButton
                 name="pending"
                 id="filter-pending"
+                inert={opening}
                 label="Нераспознанное"
                 active={filter === 'pending'}
                 on={() => toggle('pending')}
@@ -234,6 +236,7 @@ function CollectionScreen({
               <IconButton
                 name="done"
                 id="filter-done"
+                inert={opening}
                 label="Распознано"
                 active={filter === 'done'}
                 on={() => toggle('done')}

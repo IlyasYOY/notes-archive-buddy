@@ -130,7 +130,17 @@ public class CarouselTest extends Sandbox {
     assertTrue(calls.isEmpty());
   }
 
-  View card(View root, String id) {
+  View openShelf() throws Exception {
+    var monitor = instr.addMonitor(MainActivity.class.getName(), null, false);
+    try {
+      open(true);
+      return monitor.getLastActivity().getWindow().getDecorView();
+    } finally {
+      instr.removeMonitor(monitor);
+    }
+  }
+
+  View widget(View root, String id) {
     var result = new AtomicReference<View>();
     instr.runOnMainSync(() -> result.set(root.findViewWithTag(id)));
     assertNotNull(id, result.get());
@@ -139,21 +149,24 @@ public class CarouselTest extends Sandbox {
 
   @Test
   public void interruptedOpen() throws Exception {
-    archive(1, 0, false, true);
+    archive(3, 0, true, true);
     // An undecodable fixture keeps the screen waiting until its fallback.
     try (var out = new java.io.FileOutputStream(store.file(images.get(0)))) {
       out.write(0);
     }
-    open(true);
+    View root = openShelf();
     Point p = find("card-stack").getVisibleCenter();
     phone.click(p.x, p.y);
     SystemClock.sleep(400);
+    String[] controls = { "deck-top", "action-back", "filter-pending", "filter-done" };
+    for (String id : controls) assertFalse(id, widget(root, id).isFocusable());
     phone.pressBack();
     SystemClock.sleep(120);
     phone.click(p.x, p.y);
     SystemClock.sleep(550);
     assertFalse("first visit revealed the second deck", phone.hasObject(By.res("deck-top")));
     find("deck-top");
+    for (String id : controls) assertTrue(id, widget(root, id).isFocusable());
     back();
     find("card-stack");
   }
@@ -161,10 +174,7 @@ public class CarouselTest extends Sandbox {
   @Test
   public void wideCollections() throws Exception {
     archive(3, 0, false, true);
-    var monitor = instr.addMonitor(MainActivity.class.getName(), null, false);
-    open(true);
-    View root = monitor.getLastActivity().getWindow().getDecorView();
-    instr.removeMonitor(monitor);
+    View root = openShelf();
     tap("card-stack");
     tap("deck-top");
     tap("action-rotate");
@@ -190,28 +200,28 @@ public class CarouselTest extends Sandbox {
     };
     instr.runOnMainSync(() -> root.getViewTreeObserver().addOnPreDrawListener(watch));
     try {
-      View stack = card(root, "card-stack");
+      View stack = widget(root, "card-stack");
       for (String id : new String[] { "card-stack", "card-recent" }) {
         sawDeck.set(false);
-        View cover = card(root, id);
+        View cover = widget(root, id);
         tap(id);
         assertTrue(find("deck-top").getContentDescription().startsWith("Лист 1,"));
         assertTrue("no visible frame for " + id, sawDeck.get());
         assertFalse(phone.hasObject(By.res("nav-scan")));
         assertFalse(cover.isFocusable());
-        assertFalse(card(root, "nav-scan").isFocusable());
-        assertFalse(card(root, "action-settings").isFocusable());
-        assertFalse(card(root, "wifi-badge").isFocusable());
+        assertFalse(widget(root, "nav-scan").isFocusable());
+        assertFalse(widget(root, "action-settings").isFocusable());
+        assertFalse(widget(root, "wifi-badge").isFocusable());
         if (id.equals("card-stack")) back();
         else tap("action-back");
         find(id);
-        assertSame(cover, card(root, id));
+        assertSame(cover, widget(root, id));
         assertTrue(cover.isFocusable());
         flip(id.equals("card-stack") ? -1 : 1);
         assertFalse(cover.isFocusable());
       }
       find("card-stack");
-      assertSame("swiping remounted the stack", stack, card(root, "card-stack"));
+      assertSame("swiping remounted the stack", stack, widget(root, "card-stack"));
       assertFalse("visible deck before the rotated scan was ready", wrongShape.get());
     } finally {
       instr.runOnMainSync(() -> root.getViewTreeObserver().removeOnPreDrawListener(watch));

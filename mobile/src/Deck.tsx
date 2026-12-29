@@ -339,6 +339,7 @@ export function Sheet({
       <Surface
         testID={full ? 'viewer-image' : 'deck-top'}
         style={StyleSheet.absoluteFill}
+        focusable={!covered}
         accessible
         accessibilityLabel={labelFor(page, state)}
         accessibilityRole={full ? 'image' : 'button'}
