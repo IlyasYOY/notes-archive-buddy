@@ -168,6 +168,7 @@ export function Viewer({
           ) : (
             <Sheet
               full
+              covered={!!flight.closing}
               ready={motion.ready}
               page={{ ...page, image: current, turns: mode === 'original' ? 0 : page.turns }}
               state={state}

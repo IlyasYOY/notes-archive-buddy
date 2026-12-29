@@ -51,6 +51,7 @@ GROUPS = (
     "MotionTest#pair",
     "MotionTest#single",
     "MotionTest#rapid",
+    "MotionTest#swipeHints",
     "MotionTest#reversal",
     "MotionTest#status",
     "MotionTest#filter",
