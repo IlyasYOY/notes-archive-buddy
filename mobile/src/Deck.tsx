@@ -1,6 +1,7 @@
 import { t } from './language';
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   Animated,
   Easing,
   FlatList,
@@ -11,7 +12,6 @@ import {
   Text,
   View,
   ViewProps,
-  useWindowDimensions,
 } from 'react-native';
 import { type Bounds, sheetInsets, windowIds } from './turn';
 import { automaticNumber, numberOf, Page } from './archive';
@@ -20,6 +20,10 @@ import { Picture, green, ink, paper } from './ui';
 
 export type State = 'blank' | 'waiting' | 'sending' | 'done' | 'partial' | 'error';
 export type Action =
+  | 'overview'
+  | 'spread'
+  | 'commitSpread'
+  | 'cancelSpread'
   | 'select'
   | 'issue'
   | 'open'
@@ -55,6 +59,20 @@ const Surface = requireNativeComponent<
     onSheet: (e: NativeSyntheticEvent<Detail>) => void;
   }
 >('BuddySheet');
+type TableProps = ViewProps & {
+  phase: 'deck' | 'tracking' | 'open' | 'closing';
+  onFolded: () => void;
+};
+const TableSurface = requireNativeComponent<TableProps & { reduced: boolean }>('BuddyTable');
+export function SheetTable(props: TableProps) {
+  const [reduced, reduce] = useState(true);
+  useEffect(() => {
+    void AccessibilityInfo.isReduceMotionEnabled().then(reduce);
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', reduce);
+    return () => sub.remove();
+  }, []);
+  return <TableSurface {...props} reduced={reduced} />;
+}
 const NEXT = 1,
   PREV = 2,
   TRASH = 4,
@@ -63,10 +81,12 @@ const NEXT = 1,
   SELECT = 32,
   ZOOM = 64,
   TOGGLE = 128,
-  ASSIGN = 256;
+  ASSIGN = 256,
+  OVERVIEW = 512;
 type Item = { id: string; page: Page; state: State };
 export type Source = { ids: string[]; get: (id: string) => Page; status: (id: string) => State };
 export type SheetHandler = (id: string, image: string, action: Action) => void;
+const faceKey = (id: string, page: Page) => id + ':' + page.image + ':' + (page.turns ?? 0);
 const s = StyleSheet.create({
   face: {
     ...StyleSheet.absoluteFillObject,
@@ -296,6 +316,7 @@ export function Sheet({
   get,
   status,
   full = false,
+  overview = false,
   room = 1,
   bounds,
   locked = false,
@@ -308,6 +329,7 @@ export function Sheet({
     full?: boolean;
     locked?: boolean;
     covered?: boolean;
+    overview?: boolean;
     room?: number;
     bounds?: Bounds;
     cover?: boolean;
@@ -315,7 +337,7 @@ export function Sheet({
   }) {
   const layers = windowIds(ids, id, full).map((k) => {
     const item = k === id ? page : get(k);
-    return { id: k, page: item, key: k + ':' + item.image + ':' + (item.turns ?? 0) };
+    return { id: k, page: item, key: faceKey(k, item) };
   });
   const faces = layers.map((item) => item.key);
   const [sizes, setSizes] = useState<Record<string, number>>({});
@@ -332,6 +354,7 @@ export function Sheet({
   const actions = locked || page.trash ? 0 : TRASH | (state === 'blank' ? SEND : page.answer ? TEXT : 0);
   const flags =
     actions |
+    (overview && !covered ? OVERVIEW : 0) |
     (canTurn ? PREV | NEXT : 0) |
     (full ? ZOOM | TOGGLE | (locked || page.trash ? 0 : ASSIGN) : SELECT);
   const identity = faces[0];
@@ -341,6 +364,7 @@ export function Sheet({
     names[action] = label;
     if (!covered) hints[action] = icon;
   }
+  if (flags & OVERVIEW) names.overview = t('Обзор листов');
   if (!full) names.select = t('Выбрать лист');
   if (canTurn) {
     // The page turn itself shows navigation. Keep both accessibility actions.
@@ -384,6 +408,14 @@ export function Sheet({
         hints={hints}
         onSheet={(e) => {
           const r = e.nativeEvent;
+          if (
+            r.action === 'cancelSpread' ||
+            r.action === 'commitSpread' ||
+            (r.action === 'spread' && r.identity === identity && names.overview)
+          ) {
+            act(id, page.image, r.action);
+            return;
+          }
           if (r.action === 'next' && r.target !== faces[1]) return;
           if (r.action === 'prev' && r.target !== faces.at(-1)) return;
           if (r.identity === identity && names[r.action]) act(id, page.image, r.action);
@@ -412,6 +444,7 @@ export function Sheet({
   );
 }
 export function Deck({
+  overview,
   covered,
   ready,
   ids,
@@ -422,6 +455,7 @@ export function Deck({
   anchor,
 }: Source & {
   covered: boolean;
+  overview: boolean;
   ready?: () => void;
   top: string;
   act: SheetHandler;
@@ -449,6 +483,7 @@ export function Deck({
           style={{ width: w, height: h, marginTop: ids.length > 1 ? 13 : 0 }}
         >
           <Sheet
+            overview={overview}
             covered={covered}
             ready={ready}
             id={front}
@@ -466,7 +501,43 @@ export function Deck({
     </View>
   );
 }
-export function ChoiceGrid({
+// The native transition matches the decoded scan, including rotation, to a
+// deck face. A recycled cell must never stand in for a different version.
+function Thumbnail({ page, state, id, chosen }: Item & { chosen: boolean }) {
+  const [ready, decoded] = useState(false);
+  const key = faceKey(id, page);
+  return (
+    <View nativeID={(ready ? 'face:' : 'loading:') + key} style={[s.shadow, { flex: 1, elevation: 2 }]}>
+      <Card page={page} state={state} chosen={chosen} loaded={() => decoded(true)} />
+    </View>
+  );
+}
+
+type GridProps = Source & {
+  browsing: boolean;
+  choose: (id: string) => void;
+  initial: string;
+  selected: string[];
+  explain: (id: string) => void;
+  toggle: (id: string) => void;
+  close: () => void;
+  all: () => void;
+  children?: React.ReactNode;
+};
+export function ChoiceGrid(props: GridProps) {
+  const [size, resize] = useState<Bounds>({ width: 0, height: 0 });
+  return (
+    <View style={{ flex: 1 }} onLayout={({ nativeEvent: { layout } }) => resize(layout)}>
+      {size.width > 64 && size.height > 0 && <PageRows {...props} {...size} />}
+    </View>
+  );
+}
+
+function PageRows({
+  width,
+  height,
+  browsing,
+  choose,
   ids,
   get,
   status,
@@ -477,43 +548,55 @@ export function ChoiceGrid({
   close,
   all,
   children,
-}: Source & {
-  initial: string;
-  selected: string[];
-  explain: (id: string) => void;
-  toggle: (id: string) => void;
-  close: () => void;
-  all: () => void;
-  children?: React.ReactNode;
-}) {
-  const { width, height } = useWindowDimensions();
+}: GridProps & Bounds) {
   const cols = width > height ? 4 : 2;
   const size = (width - 32) / cols;
   const row = Math.floor(size * 1.32);
-  const index = Math.max(0, Math.floor(ids.indexOf(initial) / cols));
+  // Keep the first visible row anchored by page across a width change.
+  // Switching from overview to selection keeps the same list instance.
+  const visible = useRef(initial);
+  const index = Math.max(0, Math.floor(ids.indexOf(visible.current) / cols));
   const set = new Set(selected);
   return (
     <>
       <View
+        nativeID="table-header"
         style={{
           flexDirection: 'row',
+          height: 48,
           paddingHorizontal: 12,
           alignItems: 'center',
           justifyContent: 'space-between',
         }}
       >
-        <IconButton id="selection-close" name="close" label={t('Закрыть выделение')} on={close} />
         <IconButton
-          id="selection-all"
-          name="select"
-          active={!!ids.length && selected.length === ids.length}
-          label={selected.length === ids.length ? t('Снять выделение со всех') : t('Выбрать все')}
-          on={all}
+          id={browsing ? 'overview-close' : 'selection-close'}
+          name={browsing ? 'back' : 'close'}
+          label={browsing ? t('Вернуться к листу') : t('Закрыть выделение')}
+          on={close}
         />
+        {browsing ? (
+          <Text numberOfLines={1} style={{ flex: 1, fontSize: 19, fontWeight: '600', color: ink }}>
+            {t('Обзор листов')}
+          </Text>
+        ) : (
+          <IconButton
+            id="selection-all"
+            name="select"
+            active={!!ids.length && selected.length === ids.length}
+            label={selected.length === ids.length ? t('Снять выделение со всех') : t('Выбрать все')}
+            on={all}
+          />
+        )}
       </View>
       <FlatList
-        key={cols}
-        testID="selection-grid"
+        key={cols + '/' + width}
+        onScroll={({ nativeEvent: { contentOffset } }) => {
+          const id = ids[Math.max(0, Math.round(contentOffset.y / row)) * cols];
+          if (id) visible.current = id;
+        }}
+        scrollEventThrottle={80}
+        testID={browsing ? 'overview-grid' : 'selection-grid'}
         numColumns={cols}
         data={ids}
         extraData={selected}
@@ -533,32 +616,39 @@ export function ChoiceGrid({
                 <Pressable
                   testID={'choice-' + item}
                   accessibilityLabel={labelFor(page, state)}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: set.has(item) }}
+                  accessibilityRole={browsing ? 'button' : 'checkbox'}
+                  accessibilityState={browsing ? undefined : { checked: set.has(item) }}
+                  onLongPress={() => (browsing ? choose(item) : toggle(item))}
                   onPress={() => toggle(item)}
                   style={{ flex: 1 }}
                 >
-                  <View style={[s.shadow, { flex: 1, elevation: 2 }]}>
-                    <Card page={page} state={state} chosen={set.has(item)} />
-                  </View>
+                  <Thumbnail
+                    key={faceKey(item, page)}
+                    id={item}
+                    page={page}
+                    state={state}
+                    chosen={set.has(item)}
+                  />
                 </Pressable>
-                <IssueTarget id={item} state={state} on={() => explain(item)} />
+                {!browsing && <IssueTarget id={item} state={state} on={() => explain(item)} />}
               </View>
             </View>
           );
         }}
       />
       <View
+        nativeID="table-footer"
         style={{
           paddingHorizontal: 16,
           paddingVertical: 6,
           flexDirection: 'row',
           justifyContent: 'space-between',
           alignItems: 'center',
-          backgroundColor: '#eef1e8',
+          height: 60,
+          backgroundColor: browsing ? paper : '#eef1e8',
         }}
       >
-        {children}
+        {browsing ? null : children}
       </View>
     </>
   );

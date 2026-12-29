@@ -19,7 +19,7 @@ import { canRequest } from './session';
 import { fail, useArchive } from './useArchive';
 import { Btn, Body, Header, Picture, styles as s, green, native, paper } from './ui';
 import { BookForm, Preferences } from './Forms';
-import { ChoiceGrid, SheetHandler } from './Deck';
+import { ChoiceGrid, SheetHandler, SheetTable } from './Deck';
 import { Editor, Draft } from './Editor';
 import { Landing, Location } from './Library';
 import { IssuePanel } from './IssuePanel';
@@ -99,11 +99,14 @@ export default function App() {
   const [visit, setVisit] = useState<FilterVisit>();
   const [positions, position] = useState<Record<string, Position>>({});
   const shelf = useShelf(a, ready);
-  const [selection, select] = useState<{
-    ids: string[];
+  const [table, setTable] = useState<{
+    mode: 'tracking' | 'overview' | 'selection';
+    closing?: boolean;
     chosen: string[];
+    ids: string[];
     top: string;
   } | null>(null);
+  const selection = table?.mode === 'selection' ? table : null;
   const [moving, move] = useState(false);
   const [id, setId] = useState('');
   const [mode, setMode] = useState<Mode>('scan');
@@ -176,8 +179,13 @@ export default function App() {
   }, [clearStack, clearRecent, clearCurrent, scope]);
   const page = a.page(id);
   const frame = page && a.frame(page.frame);
-  const grid = selection?.ids.filter((k) => a.page(k) && a.page(k).trash === (origin === 'trash')) ?? [];
-  const selected = selection?.chosen.filter((k) => grid.includes(k)) ?? [];
+  // Keep the existing batch snapshot (including quick scans that finish
+  // recognition). Browsing always follows the current collection/filter.
+  const grid = selection
+    ? selection.ids.filter((k) => a.page(k) && a.page(k).trash === (origin === 'trash'))
+    : table ? ids : [];
+  const members = new Set(grid);
+  const selected = selection?.chosen.filter((k) => members.has(k)) ?? [];
   const transfer = selection ? selected : [id];
   const remember = (k: string) => position((old) => ({ ...old, [location]: { ids, top: k } }));
   function push(to: Screen) {
@@ -187,9 +195,14 @@ export default function App() {
   const pop = () => route((r) => (r.length > 1 ? r.slice(0, -1) : r));
   function home() {
     closePage(null);
-    select(null);
+    setTable(null);
     move(false);
     route(['shelf']);
+  }
+  function fold(focus?: string) {
+    if (!table || table.closing) return;
+    if (focus && members.has(focus)) remember(focus);
+    setTable({ ...table, closing: true });
   }
   function back() {
     if (preparing.current || closing) return true;
@@ -200,7 +213,7 @@ export default function App() {
     } else if (screen === 'page') closePage(top === id ? 'back' : 'fade');
     else if (screen === 'create' || screen === 'settings' || screen === 'history' || screen === 'review')
       pop();
-    else if (selection) select(null);
+    else if (table) fold();
     else if (routes.length > 1) pop();
     else return false;
     return true;
@@ -223,8 +236,8 @@ export default function App() {
       if (page && !page.trash && screen === 'page') route(['shelf', 'recent', 'page']);
       else home();
     }
-    if (selection && !grid.length) select(null);
-  }, [screen, page, ready, selection, grid.length, shelf.recent.length, origin, a.books, bookId]);
+    if (table && (!grid.length || (table.mode === 'tracking' && table.top !== top))) setTable(null);
+  }, [screen, page, ready, table, top, grid.length, shelf.recent.length, origin, a.books, bookId]);
   useEffect(() => {
     if (
       screen === 'page' &&
@@ -257,7 +270,7 @@ export default function App() {
     session.change(change).then(done).catch(fail);
   const settings = () => push('settings');
   function finishTransfer(saved: Archive, to: string) {
-    select(null);
+    setTable(null);
     move(false);
     const inViewer = screen === 'page' || (screen === 'create' && routes.at(-2) === 'page');
     if (origin === STACK && !view(saved).group('').length) {
@@ -301,12 +314,27 @@ export default function App() {
   }
   const act: SheetHandler = (k, image, event) => {
     const p = a.page(k);
-    if (!p || p.image !== image || selection || moving || draft || busy || closing) return;
+    if (event === 'cancelSpread' || event === 'commitSpread') {
+      // A fast pinch can send both events in the same React batch. A late
+      // pointer-up after Back or resize must never reopen the table.
+      setTable((active) => {
+        if (active?.mode !== 'tracking' || active.closing) return active;
+        return event === 'commitSpread' && active.top === k && k === top
+          ? { ...active, mode: 'overview' }
+          : { ...active, closing: true };
+      });
+      return;
+    }
+    if (!p || p.image !== image || table || moving || draft || busy || closing) return;
     if (k !== (screen === 'page' ? id : top)) return;
     const idx = ids.indexOf(k);
     if (event === 'issue') explain(k);
     if (event === 'open') open(k);
-    if (event === 'select' && idx >= 0) select({ ids, chosen: [k], top: k });
+    if (idx >= 0 && screen !== 'page') {
+      if (event === 'select') setTable({ mode: 'selection', ids, chosen: [k], top: k });
+      if (event === 'spread') setTable({ mode: 'tracking', ids, chosen: [], top: k });
+      if (event === 'overview') setTable({ mode: 'overview', ids, chosen: [], top: k });
+    }
     if (screen !== 'page' && (event === 'prev' || event === 'next')) {
       const next = neighbor(ids, k, event === 'prev' ? -1 : 1);
       if (next && idx >= 0) remember(next);
@@ -369,24 +397,30 @@ export default function App() {
     });
   }
   function choices() {
-    if (!selection) return null;
+    if (!table) return null;
     const eligible = selected.filter((k) => canRequest(status(k)));
     return (
       <ChoiceGrid
         ids={grid}
         selected={selected}
-        initial={selection.top}
+        initial={table.top}
+        browsing={!selection}
+        choose={(k) => {
+          if (members.has(k)) setTable({ ...table, mode: 'selection', ids, chosen: [k] });
+        }}
         explain={explain}
         get={a.page}
         status={status}
-        close={() => select(null)}
-        all={() => select({ ...selection, chosen: selected.length === grid.length ? [] : grid })}
-        toggle={(k) =>
-          select({
+        close={() => fold()}
+        all={() => setTable({ ...table, chosen: selected.length === grid.length ? [] : grid })}
+        toggle={(k) => {
+          if (!members.has(k)) return;
+          if (!selection) return fold(k);
+          setTable({
             ...selection,
             chosen: selected.includes(k) ? selected.filter((id) => id !== k) : [...selected, k],
-          })
-        }
+          });
+        }}
       >
         {origin === 'trash' ? (
           <IconButton
@@ -553,7 +587,6 @@ export default function App() {
       const versions = history(doc, id);
       return <History versions={versions} back={back} />;
     }
-    if (selection) return choices();
     return landing();
   }
   function viewer() {
@@ -614,50 +647,74 @@ export default function App() {
     );
   }
   function landing() {
+    const phase = !table ? 'deck' : table.closing ? 'closing' : table.mode === 'tracking' ? 'tracking' : 'open';
     return (
-      <Landing
-        wifi={wifi}
-        anchor={anchor}
-        covered={viewing}
-        origin={stackFinished ? 'shelf' : origin}
-        book={target}
-        index={a}
-        ids={ids}
-        top={top}
-        status={status}
-        act={act}
-        close={back}
-        settings={settings}
-        create={() => push('create')}
-        review={() => push('review')}
-        shelf={shelf}
-        previews={{ stack: looseView.top, recent: recentView.top }}
-        organize={() => push('organize')}
-        bookOpen={(k) => {
-          if (k === RECENT || k === STACK) {
-            push(k);
-            return;
-          }
-          book(k);
-          push('book');
-        }}
-        edit={() => push('edit')}
-        openCover={() => open(volume.cover)}
-        scan={() => {
-          captured.current.clear();
-          push('scan');
-        }}
-        filter={filter}
-        canFilter={canFilter}
-        changeFilter={(v) => setFilters((prev) => ({ ...prev, [scope]: v }))}
-        purge={() => session.purge().catch(fail)}
-        restoreBook={(k) =>
-          update(
-            (d) => setBookTrash(d, k, false),
-            () => shelf.show(k),
-          )
-        }
-      />
+      <SheetTable
+        style={{ flex: 1 }}
+        phase={phase}
+        onFolded={() => setTable((old) => (old?.closing || old?.mode === 'tracking' ? null : old))}
+      >
+        <View
+          collapsable={false}
+          style={{ flex: 1 }}
+          pointerEvents={table && phase !== 'tracking' ? 'none' : 'auto'}
+          importantForAccessibility={table ? 'no-hide-descendants' : 'auto'}
+        >
+          <Landing
+            wifi={wifi}
+            anchor={anchor}
+            covered={viewing}
+            origin={stackFinished ? 'shelf' : origin}
+            book={target}
+            index={a}
+            ids={ids}
+            top={top}
+            status={status}
+            act={act}
+            close={back}
+            settings={settings}
+            create={() => push('create')}
+            review={() => push('review')}
+            shelf={shelf}
+            previews={{ stack: looseView.top, recent: recentView.top }}
+            organize={() => push('organize')}
+            bookOpen={(k) => {
+              if (k === RECENT || k === STACK) {
+                push(k);
+                return;
+              }
+              book(k);
+              push('book');
+            }}
+            edit={() => push('edit')}
+            openCover={() => open(volume.cover)}
+            scan={() => {
+              captured.current.clear();
+              push('scan');
+            }}
+            filter={filter}
+            canFilter={canFilter}
+            changeFilter={(v) => setFilters((prev) => ({ ...prev, [scope]: v }))}
+            purge={() => session.purge().catch(fail)}
+            restoreBook={(k) =>
+              update(
+                (d) => setBookTrash(d, k, false),
+                () => shelf.show(k),
+              )
+            }
+          />
+        </View>
+        {table && (
+          <View
+            collapsable={false}
+            style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
+            pointerEvents={phase === 'open' ? 'auto' : 'none'}
+            importantForAccessibility={phase === 'open' ? 'auto' : 'no-hide-descendants'}
+          >
+            {choices()}
+          </View>
+        )}
+      </SheetTable>
     );
   }
   const creating = screen === 'create' && routes.at(-2) === 'page';

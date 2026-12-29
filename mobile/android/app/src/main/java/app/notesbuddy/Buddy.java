@@ -30,6 +30,7 @@ public final class Buddy extends Application implements ReactApplication {
               new Scanner.Manager(),
               new PairCamera.Manager(),
               new SheetSurface.Manager(),
+              new SheetTable.Manager(),
               new Glyph.Manager()
             );
           }

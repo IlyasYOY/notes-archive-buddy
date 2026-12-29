@@ -137,6 +137,7 @@ function CollectionScreen({
     ids.length > 0 ? (
       <Deck
         key={origin + book + filter}
+        overview={origin === 'stack' || origin === 'book' || origin === 'recent'}
         covered={covered || opening}
         ready={ready}
         ids={ids}
