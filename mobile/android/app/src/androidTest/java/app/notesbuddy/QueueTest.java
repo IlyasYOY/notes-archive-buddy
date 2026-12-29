@@ -83,6 +83,7 @@ public class QueueTest {
   @After
   public void finish() throws Exception {
     ArchiveModule.testApi = null;
+    ArchiveModule.testDecision = null;
     RecognitionService.testNetwork = null;
     if (store != null) {
       clear();
@@ -185,6 +186,123 @@ public class QueueTest {
     }
     assertEquals(1, q.enqueue(new JSONArray().put(manual), store.revision()));
     assertEquals(0, q.enqueue(new JSONArray().put(manual), store.revision()));
+  }
+
+  @Test
+  public void numberWriteFailureDoesNotRepeatOrBlockOcr() throws Exception {
+    seed(3);
+    store.db.execSQL("UPDATE queue SET find_number=1");
+    var a = q.take();
+    assertTrue(q.finish(a, new Vault.Reply(200, answer("saved")), null));
+    store.db.execSQL(
+      "CREATE TEMP TRIGGER reject_number BEFORE UPDATE OF detected ON queue WHEN NEW.detected IS NOT NULL BEGIN SELECT RAISE(ABORT,'rejected'); END"
+    );
+    q.numberResult(a, "38");
+    var inbox = new JSONObject(q.snapshot()).getJSONObject("inbox");
+    assertEquals(answer("saved"), inbox.getString("body"));
+    assertFalse(inbox.has("detected"));
+    q.ack(a.id, true, "OK", "");
+    var b = q.take();
+    assertTrue(q.finish(b, new Vault.Reply(200, answer("second")), null));
+    // Simulate a failed release transaction in the same process.
+    var calls = new AtomicInteger();
+    ArchiveModule.testApi = (file, opts) -> {
+      calls.incrementAndGet();
+      return answer("third");
+    };
+    RecognitionService.testNetwork = () -> false;
+    assertFalse(RecognitionService.drain(context, () -> false, false));
+    assertEquals(answer("second"), new JSONObject(q.snapshot()).getJSONObject("inbox").getString("body"));
+    assertEquals(0, calls.get());
+    RecognitionService.testNetwork = () -> true;
+    assertTrue(RecognitionService.drain(context, () -> false, false));
+    assertEquals(1, calls.get());
+    assertEquals(3, q.progress().getInt("done"));
+  }
+
+  @Test
+  public void cancelOrChangeKeyBeforeDecision() throws Exception {
+    seed(2);
+    store.db.execSQL("UPDATE queue SET find_number=1");
+    var decisions = new AtomicInteger();
+    var stopped = new AtomicBoolean();
+    var vault = new Vault(context);
+    ArchiveModule.testDecision = (file, opts) -> {
+      decisions.incrementAndGet();
+      return null;
+    };
+    ArchiveModule.testApi = (file, opts) -> {
+      try {
+        // Only the empty vault of app.notesbuddy.uitest. No credential is needed.
+        if (new JSONObject(opts).getInt("order") == 1) vault.save("");
+        else stopped.set(true);
+        return answer("saved");
+      } catch (Exception bad) {
+        throw new AssertionError(bad);
+      }
+    };
+    assertTrue(RecognitionService.drain(context, stopped::get, false));
+    assertEquals(2, q.count("SELECT count(*) FROM answers"));
+    assertNull(
+      vault.number(store.file(items.getJSONObject(0).getString("image")), ArchiveModule.testDecision, () ->
+        false
+      )
+    );
+    assertEquals(0, decisions.get());
+  }
+
+  @Test
+  public void decisionsStopAndRecoveryKeepExactlyOneReceipt() throws Exception {
+    seed(3);
+    store.db.execSQL("UPDATE queue SET find_number=1");
+    var a = q.take();
+    assertTrue(q.finish(a, new Vault.Reply(200, answer("ready")), null));
+    assertFalse(new JSONObject(q.snapshot()).has("inbox"));
+    assertNull(q.take());
+    q.recover(0);
+    q.numberResult(a, "38");
+    var inbox = new JSONObject(q.snapshot()).getJSONObject("inbox");
+    assertTrue(inbox.getBoolean("separate"));
+    assertFalse(inbox.has("detected"));
+    assertEquals(answer("ready"), inbox.getString("body"));
+    q.ack(a.id, true, "OK", "");
+    var b = q.take();
+    assertTrue(q.finish(b, new Vault.Reply(200, answer("next")), null));
+    q.stop();
+    q.numberResult(b, "39");
+    assertFalse(new JSONObject(q.snapshot()).getJSONObject("inbox").has("detected"));
+    assertEquals(0, q.pending());
+    assertEquals(2, q.progress().getInt("done"));
+    assertEquals(2, q.progress().getInt("total"));
+  }
+
+  @Test
+  public void stopBeforeNumberAndLegacyQueue() throws Exception {
+    seed(2);
+    store.db.beginTransaction();
+    try {
+      // Rebuild just the test queue with the pre-Decisions columns.
+      store.db.execSQL(
+        "CREATE TABLE legacy AS SELECT seq,attempt,page,version,image,model,options,state,message,turns FROM queue"
+      );
+      store.db.execSQL("DROP TABLE queue");
+      store.db.execSQL("ALTER TABLE legacy RENAME TO queue");
+      Requests.init(store.db);
+      Requests.init(store.db);
+      var a = q.take();
+      assertFalse(q.finish(a, new Vault.Reply(200, answer("old")), null));
+      assertFalse(new JSONObject(q.snapshot()).getJSONObject("inbox").getBoolean("separate"));
+      q.ack(a.id, true, "OK", "");
+      store.db.execSQL("UPDATE queue SET find_number=1");
+      var b = q.take();
+      q.stop();
+      assertFalse(q.finish(b, new Vault.Reply(200, answer("cancelled")), null));
+      assertTrue(new JSONObject(q.snapshot()).getJSONObject("inbox").getBoolean("separate"));
+      assertEquals(0, q.pending());
+    } finally {
+      // Roll back the synthetic schema too, preserving the real indexes for other tests.
+      store.db.endTransaction();
+    }
   }
 
   @Test

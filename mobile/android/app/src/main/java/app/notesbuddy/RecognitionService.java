@@ -217,20 +217,45 @@ public final class RecognitionService extends Service {
     }
   }
 
-  private static void execute(Context context, Store store, Requests q, Vault vault, Requests.Attempt attempt)
-    throws Exception {
+  private static void execute(
+    Context context,
+    Store store,
+    Requests q,
+    Vault vault,
+    Requests.Attempt attempt,
+    BooleanSupplier stopped
+  ) throws Exception {
+    File temporary = attempt.turns == 0
+      ? null
+      : new File(context.getCacheDir(), "buddy-request-" + java.util.UUID.randomUUID() + ".png");
+    try {
+      recognize(context, store, q, vault, attempt, temporary, stopped);
+    } finally {
+      if (temporary != null) temporary.delete();
+    }
+  }
+
+  private static void recognize(
+    Context context,
+    Store store,
+    Requests q,
+    Vault vault,
+    Requests.Attempt attempt,
+    File temporary,
+    BooleanSupplier stopped
+  ) throws Exception {
     Vault.Reply reply = null;
     RecognitionIssue issue = null;
     long started = SystemClock.elapsedRealtime();
-    File temporary = null;
+    File f = null;
+    var fake = ArchiveModule.testApi;
+    long generation = Vault.generation();
     try {
-      File f = store.file(attempt.image);
-      if (attempt.turns != 0) {
-        temporary = File.createTempFile("buddy-request-", ".png", context.getCacheDir());
+      f = store.file(attempt.image);
+      if (temporary != null) {
         rotate(f, attempt.turns, temporary);
         f = temporary;
       }
-      var fake = ArchiveModule.testApi;
       reply = fake == null
         ? vault.send(f, attempt.options)
         : new Vault.Reply(200, fake.apply(f, attempt.options));
@@ -248,8 +273,6 @@ public final class RecognitionService extends Service {
       issue = new RecognitionIssue(RecognitionIssue.Kind.IMAGE);
     } catch (Exception unknown) {
       issue = new RecognitionIssue(RecognitionIssue.Kind.UNCONFIRMED);
-    } finally {
-      if (temporary != null) temporary.delete();
     }
     Logbook.request(
       attempt.options,
@@ -258,12 +281,29 @@ public final class RecognitionService extends Service {
       issue != null ? issue.http : reply.status
     );
     try {
-      q.finish(attempt, reply, issue);
+      if (!q.finish(attempt, reply, issue)) return;
     } catch (Exception cannotSave) {
       Logbook.record(Logbook.Event.RESPONSE, Logbook.Result.FAILED);
       if (issue != null) throw cannotSave;
       q.finish(attempt, null, new RecognitionIssue(RecognitionIssue.Kind.SAVE, reply.status));
+      return;
     }
+    String number = null;
+    try {
+      // A mocked OCR transport must never fall through to a live Decisions call.
+      var decision = ArchiveModule.testDecision;
+      BooleanSupplier current = () ->
+        !stopped.getAsBoolean() && generation == Vault.generation() && q.mayDetect(attempt);
+      if (
+        (fake == null || decision != null) &&
+        PageNumber.isPage(reply.body) &&
+        online(context) &&
+        current.getAsBoolean()
+      ) number = vault.number(f, decision, current);
+    } catch (Exception | OutOfMemoryError ignored) {
+      // A refusal, missing permission or network error never pauses or retries OCR.
+    }
+    q.numberResult(attempt, number);
   }
 
   static boolean drain(Context c, BooleanSupplier stopped, boolean inService) {
@@ -272,6 +312,9 @@ public final class RecognitionService extends Service {
     try (Store store = new Store(c)) {
       Requests q = new Requests(store);
       recover(c, q);
+      // Exclusive ownership means no previous lookup can still be running.
+      // A transient write failure must not strand the saved OCR until restart.
+      q.releaseNumbers();
       Vault vault = new Vault(c);
       while (!stopped.getAsBoolean()) {
         if (q.pending() == 0 || !q.paused().isEmpty()) return true;
@@ -287,7 +330,7 @@ public final class RecognitionService extends Service {
         if (a == null) return true;
         changed();
         update(c, q);
-        execute(c, store, q, vault, a);
+        execute(c, store, q, vault, a, stopped);
         changed();
       }
       return q.pending() == 0;

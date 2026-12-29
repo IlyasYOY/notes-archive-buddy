@@ -28,6 +28,10 @@ public class WifiTest extends Sandbox {
   public void setup() throws Exception {
     if (!physical) {
       begin();
+      ArchiveModule.testDecision = (file, body) -> {
+        calls.add(-1);
+        return null;
+      };
       return;
     }
     // A real phone must already be unlocked. Never dismiss its keyguard,
@@ -88,6 +92,7 @@ public class WifiTest extends Sandbox {
 
   @After
   public void teardown() throws Exception {
+    ArchiveModule.testDecision = null;
     if (!physical) end();
     else if (store != null) store.close();
   }
@@ -110,6 +115,12 @@ public class WifiTest extends Sandbox {
     assertThrows(Exception.class, () -> new WifiLink.Invitation("https://example.com"));
     String qr = decode("invite.png");
     archive(2, 2, true, true);
+    // An automatic number belongs to the OCR answer, not a manual override.
+    for (int i = 0; i < edits.length(); i++) {
+      var entry = edits.getJSONObject(i);
+      if ("p-1.manual".equals(entry.getString("key"))) entry.put("value", JSONObject.NULL);
+      if ("p-1.answer".equals(entry.getString("key"))) entry.getJSONObject("value").put("number", "38");
+    }
     edit("settings.prompt", "PHONE_ONLY");
     store.save(new JSONObject().put("version", 1).put("edits", edits).toString(), names);
     if (physical) instr
@@ -275,6 +286,7 @@ public class WifiTest extends Sandbox {
     assertFalse(prefs.contains("unlinking"));
     assertFalse(streaming(null));
     assertTrue(store.manualTrash());
+    assertTrue(calls.isEmpty());
     assertEquals(6, Expiry.files(new JSONObject(store.read())).size());
   }
 }

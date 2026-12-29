@@ -163,6 +163,8 @@ def run(mac, resources, *, device=None, network=LOCAL):
                 settings(action="book", book=book, name="OFFLINE_MAC", color="sand", prompt="")
                 info = mac.request("library", {})
                 frame = next(f for f in info["frames"] if f["captured"] == 1599999999999000000)
+                page = frame["pages"]["single"]
+                assert page["number"] == "38" and not page["manualNumber"]
                 ref = dict(
                     session=frame["session"],
                     id=frame["id"],
@@ -243,6 +245,7 @@ def run(mac, resources, *, device=None, network=LOCAL):
     log.validate()
     assert len(files(doc)) == 6 and "PHONE_ONLY" not in str(doc) and "MAC_ONLY" not in str(doc)
     assert log.versions("p-2")[0]["value"]["partial"]
+    assert log.versions("p-1")[0]["value"]["number"] == "38"
     assert log.entities["p-1"]["manual"] == "14" and log.entities["p-1"]["turns"] == 1
     assert log.entities["p-1"]["book"] == log.entities["p-2"]["book"]
     assert len(log.of("b")) == 2

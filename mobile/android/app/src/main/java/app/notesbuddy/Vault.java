@@ -9,6 +9,7 @@ import java.io.*;
 import java.security.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import javax.crypto.*;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
@@ -25,6 +26,8 @@ final class Vault {
       // Do not let HTTP follow-ups resend a metered POST, even on Retry-After: 0.
       var sent = chain.request().tag(AtomicBoolean.class);
       if (sent == null || !sent.compareAndSet(false, true)) throw new IOException();
+      var current = chain.request().tag(BooleanSupplier.class);
+      if (current != null && !current.getAsBoolean()) throw new IOException();
       return chain.proceed(chain.request());
     })
     .followRedirects(false)
@@ -55,6 +58,13 @@ final class Vault {
     return context.getSharedPreferences("vault", 0).contains(ALIAS);
   }
 
+  // In-memory only. A restarted process never resumes a paid follow-up.
+  private static long generation;
+
+  static synchronized long generation() {
+    return generation;
+  }
+
   void save(String value) throws Exception {
     var edit = context.getSharedPreferences("vault", 0).edit();
     if (value.isEmpty()) edit.remove(ALIAS);
@@ -69,7 +79,10 @@ final class Vault {
           Base64.encodeToString(c.doFinal(value.getBytes("UTF-8")), 2)
       );
     }
-    if (!edit.commit()) throw new IOException("Ключ не сохранён");
+    synchronized (Vault.class) {
+      generation++;
+      if (!edit.commit()) throw new IOException("Ключ не сохранён");
+    }
   }
 
   private String secret() throws Exception {
@@ -117,13 +130,26 @@ final class Vault {
   }
 
   Reply send(File image, String options) throws JSONException {
-    String secret;
-    try {
-      secret = secret();
-    } catch (Exception inaccessible) {
-      throw new RecognitionIssue(Kind.KEY);
-    }
     JSONObject body = new JSONObject(options);
+    body.put(
+      "input",
+      new JSONArray().put(
+        new JSONObject()
+          .put("role", "user")
+          .put("content", new JSONArray().put(imagePart(image).put("detail", "original")))
+      )
+    );
+    return post(body.toString(), null);
+  }
+
+  String number(File image, java.util.function.BiFunction<File, String, String> fake, BooleanSupplier current)
+    throws JSONException {
+    var body = PageNumber.request(imagePart(image)).toString();
+    if (!current.getAsBoolean()) return null;
+    return PageNumber.parse(fake == null ? post(body, current).body : fake.apply(image, body));
+  }
+
+  private static JSONObject imagePart(File image) throws JSONException {
     byte[] bytes;
     try {
       bytes = java.nio.file.Files.readAllBytes(image.toPath());
@@ -131,22 +157,37 @@ final class Vault {
     } catch (IOException | SecurityException | OutOfMemoryError e) {
       throw new RecognitionIssue(Kind.IMAGE);
     }
-    JSONObject content = new JSONObject()
+    return new JSONObject()
       .put("type", "input_image")
-      .put("detail", "original")
-      .put("image_url", "data:image/png;base64," + Base64.encodeToString(bytes, 2));
-    body.put(
-      "input",
-      new JSONArray().put(new JSONObject().put("role", "user").put("content", new JSONArray().put(content)))
-    );
+      .put(
+        "image_url",
+        (image.getName().endsWith(".jpg") ? "data:image/jpeg;base64," : "data:image/png;base64,") +
+          Base64.encodeToString(bytes, 2)
+      );
+  }
+
+  private Reply post(String body, BooleanSupplier current) {
+    boolean decision = current != null;
+    String secret;
+    try {
+      secret = secret();
+    } catch (Exception inaccessible) {
+      throw new RecognitionIssue(Kind.KEY);
+    }
     var sent = new AtomicBoolean();
     Request request = new Request.Builder()
       .tag(AtomicBoolean.class, sent)
-      .url("https://api.openai.com/v1/responses")
+      .tag(BooleanSupplier.class, current)
+      .url(decision ? "https://api.openai.com/v1/decisions" : "https://api.openai.com/v1/responses")
       .header("Authorization", "Bearer " + secret)
-      .post(RequestBody.create(MediaType.get("application/json"), body.toString()))
+      .post(RequestBody.create(MediaType.get("application/json"), body))
       .build();
-    try (Response r = HTTP.newCall(request).execute()) {
+    var call = HTTP.newCall(request);
+    if (decision) call.timeout().timeout(10, TimeUnit.SECONDS);
+    try (Response r = call.execute()) {
+      if (
+        decision && (!r.isSuccessful() || r.body() == null || r.body().source().request(32001))
+      ) throw new IOException();
       return read(r);
     } catch (IOException e) {
       throw new RecognitionIssue(

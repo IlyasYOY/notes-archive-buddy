@@ -393,8 +393,8 @@ export function Preferences({
         <QueuePanel queue={queue} control={control} />
         <Text style={s.heading}>OpenAI API</Text>
         <Text style={s.sub}>
-          {hasKey ? 'Ключ сохранён на телефоне. ' : ''}«Распознать» отправляет выбранные сканы в платный API
-          OpenAI.
+          {hasKey ? 'Ключ сохранён на телефоне. ' : ''}«Распознать» отправляет сканы в платный API OpenAI.
+          Для листа без номера возможен второй платный запрос.
         </Text>
         <Field value={key} change={setKey} placeholder={hasKey ? 'Новый ключ' : 'Ключ API'} secure />
         <Row>
