@@ -1,26 +1,33 @@
 name: Android
 on:
   pull_request:
+  merge_group:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - 'mobile/**'
-      - 'margin/**'
-      - 'scripts/android_*.py'
-      - 'scripts/release.py'
-      - 'Makefile'
-      - 'models.lock.json'
-      - 'uv.lock'
-      - 'pyproject.toml'
-      - '.github/workflows/android.yml'
 
 permissions:
   contents: read
 
 jobs:
-  verify:
-    name: Android build and tests
+  route:
+    name: Plan Android checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      plan: ${{ steps.paths.outputs.plan }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: paths
+        run: python3 -m scripts.ci android
+
+  build:
+    name: Android verification
+    needs: route
+    if: needs.route.outputs.plan != 'skip'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
@@ -48,7 +55,7 @@ jobs:
           github.repository_id == '1507716156' && github.repository_owner_id == '18665585' &&
           github.repository == 'IlyasYOY/notes-archive-buddy' && github.ref == 'refs/heads/main' &&
           github.event_name == 'push' && github.event.repository.private == false &&
-          vars.NAB_PUBLIC_ANDROID == 'true'
+          vars.NAB_PUBLIC_ANDROID == 'true' && needs.route.outputs.plan == 'release'
         working-directory: mobile/android
         run: |
           # Reserve codes through 23 for pre-public builds. Re-runs reuse the same code.
@@ -63,15 +70,37 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  verify:
+    name: Android build and tests
+    needs: [route, build]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require the planned result
+        env:
+          ROUTE: ${{ needs.route.result }}
+          PLAN: ${{ needs.route.outputs.plan }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "route=$ROUTE plan=$PLAN build=$BUILD"
+          case "$ROUTE:$PLAN:$BUILD" in
+            success:skip:skipped|success:test:success|success:release:success) ;;
+            *) exit 1 ;;
+          esac
+      - if: cancelled()
+        run: exit 1
+
   sign:
-    needs: verify
-    if: needs.verify.outputs.build != ''
+    needs: [route, build, verify]
+    if: needs.route.outputs.plan == 'release' && needs.build.outputs.build != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: android-release
     permissions: {}
     env:
-      NAB_BUILD: ${{ needs.verify.outputs.build }}
+      NAB_BUILD: ${{ needs.build.outputs.build }}
     steps:
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
@@ -112,7 +141,7 @@ jobs:
             certificate.txt
 
   publish:
-    needs: [verify, sign]
+    needs: [build, verify, sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency: android-publication
@@ -128,5 +157,5 @@ jobs:
       - name: Publish checked APK
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD: ${{ needs.verify.outputs.build }}
+          BUILD: ${{ needs.build.outputs.build }}
         run: python3 scripts/release.py publish android "0.1.$BUILD"

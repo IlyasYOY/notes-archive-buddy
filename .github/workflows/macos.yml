@@ -1,6 +1,7 @@
 name: macOS
 on:
   pull_request:
+  merge_group:
   workflow_dispatch:
   push:
     branches: [main]
@@ -9,8 +10,46 @@ permissions:
   contents: read
 
 jobs:
-  verify:
-    name: macOS build and tests
+  route:
+    name: Plan macOS checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      plan: ${{ steps.candidate.outputs.version && 'release' || steps.paths.outputs.plan }}
+      version: ${{ steps.candidate.outputs.version }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: paths
+        run: python3 -m scripts.ci macos
+      # A full rerun of the latest push can recover a pending release if main moved.
+      - id: candidate
+        if: >-
+          github.repository_id == '1507716156' && github.repository_owner_id == '18665585' &&
+          github.repository == 'IlyasYOY/notes-archive-buddy' && github.ref == 'refs/heads/main' &&
+          github.event_name == 'push' && github.event.repository.private == false &&
+          vars.NAB_PUBLIC_MACOS == 'true' &&
+          (steps.paths.outputs.plan == 'test' ||
+           (github.run_attempt > 1 && github.triggering_actor == github.repository_owner))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.ci candidate
+      - if: steps.paths.outputs.plan == 'skip' && !steps.candidate.outputs.version
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+        with:
+          enable-cache: false
+      - name: Keep Python checks for Android scripts
+        if: steps.paths.outputs.plan == 'skip' && !steps.candidate.outputs.version
+        run: |
+          uv run --locked --only-dev ruff check margin tests scripts
+          uv run --locked --only-dev ruff format --check margin tests scripts
+
+  build:
+    name: Native Mac verification
+    needs: route
+    if: needs.route.outputs.plan != 'skip'
     runs-on: macos-26
     timeout-minutes: 35
     outputs:
@@ -28,9 +67,12 @@ jobs:
           github.repository_id == '1507716156' && github.repository_owner_id == '18665585' &&
           github.repository == 'IlyasYOY/notes-archive-buddy' && github.ref == 'refs/heads/main' &&
           github.event_name == 'push' && github.event.repository.private == false &&
-          vars.NAB_PUBLIC_MACOS == 'true'
+          vars.NAB_PUBLIC_MACOS == 'true' && needs.route.outputs.plan == 'release'
+        env:
+          EXPECTED_VERSION: ${{ needs.route.outputs.version }}
         run: |
           version=$(make -s mac-version)
+          test "$version" = "$EXPECTED_VERSION"
           mkdir -p .build/macos
           ditto -c -k --keepParent "output/macos/$version/Notes Archive Buddy.app" .build/macos/unsigned.zip
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -42,9 +84,33 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  verify:
+    name: macOS build and tests
+    needs: [route, build]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require the planned result
+        env:
+          ROUTE: ${{ needs.route.result }}
+          PLAN: ${{ needs.route.outputs.plan }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "route=$ROUTE plan=$PLAN build=$BUILD"
+          case "$ROUTE:$PLAN:$BUILD" in
+            success:skip:skipped|success:test:success|success:release:success) ;;
+            *) exit 1 ;;
+          esac
+      - if: cancelled()
+        run: exit 1
+
   sign:
-    needs: verify
-    if: needs.verify.outputs.version != ''
+    needs: [route, build, verify]
+    if: >-
+      needs.route.outputs.plan == 'release' && needs.build.outputs.version != '' &&
+      needs.build.outputs.version == needs.route.outputs.version
     runs-on: macos-26
     timeout-minutes: 15
     environment: macos-release
@@ -62,7 +128,7 @@ jobs:
           MAC_SIGNING_PASSWORD: ${{ secrets.MAC_SIGNING_PASSWORD }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: mac-${{ needs.verify.outputs.version }}-${{ github.run_attempt }}
+          name: mac-${{ needs.build.outputs.version }}-${{ github.run_attempt }}
           path: |
             .build/macos/Notes-Archive-Buddy-macOS-arm64.dmg
             .build/macos/SHA256SUMS
