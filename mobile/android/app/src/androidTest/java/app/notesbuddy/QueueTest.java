@@ -83,7 +83,6 @@ public class QueueTest {
   @After
   public void finish() throws Exception {
     ArchiveModule.testApi = null;
-    ArchiveModule.testDecision = null;
     RecognitionService.testNetwork = null;
     if (store != null) {
       clear();
@@ -189,95 +188,69 @@ public class QueueTest {
   }
 
   @Test
-  public void numberWriteFailureDoesNotRepeatOrBlockOcr() throws Exception {
-    seed(3);
+  public void upgradeKeepsReceiptsAndNeverReplaysPaidStages() throws Exception {
+    seed(4);
     store.db.execSQL("UPDATE queue SET find_number=1");
-    var a = q.take();
-    assertTrue(q.finish(a, new Vault.Reply(200, answer("saved")), null));
-    store.db.execSQL(
-      "CREATE TEMP TRIGGER reject_number BEFORE UPDATE OF detected ON queue WHEN NEW.detected IS NOT NULL BEGIN SELECT RAISE(ABORT,'rejected'); END"
-    );
-    q.numberResult(a, "38");
-    var inbox = new JSONObject(q.snapshot()).getJSONObject("inbox");
-    assertEquals(answer("saved"), inbox.getString("body"));
-    assertFalse(inbox.has("detected"));
-    q.ack(a.id, true, "OK", "");
-    var b = q.take();
-    assertTrue(q.finish(b, new Vault.Reply(200, answer("second")), null));
-    // Simulate a failed release transaction in the same process.
-    var calls = new AtomicInteger();
-    ArchiveModule.testApi = (file, opts) -> {
-      calls.incrementAndGet();
-      return answer("third");
-    };
-    RecognitionService.testNetwork = () -> false;
-    assertFalse(RecognitionService.drain(context, () -> false, false));
-    assertEquals(answer("second"), new JSONObject(q.snapshot()).getJSONObject("inbox").getString("body"));
-    assertEquals(0, calls.get());
-    RecognitionService.testNetwork = () -> true;
-    assertTrue(RecognitionService.drain(context, () -> false, false));
-    assertEquals(1, calls.get());
-    assertEquals(3, q.progress().getInt("done"));
-  }
-
-  @Test
-  public void cancelOrChangeKeyBeforeDecision() throws Exception {
-    seed(2);
-    store.db.execSQL("UPDATE queue SET find_number=1");
-    var decisions = new AtomicInteger();
-    var stopped = new AtomicBoolean();
-    var vault = new Vault(context);
-    ArchiveModule.testDecision = (file, opts) -> {
-      decisions.incrementAndGet();
-      return null;
-    };
-    ArchiveModule.testApi = (file, opts) -> {
-      try {
-        // Only the empty vault of app.notesbuddy.uitest. No credential is needed.
-        if (new JSONObject(opts).getInt("order") == 1) vault.save("");
-        else stopped.set(true);
-        return answer("saved");
-      } catch (Exception bad) {
-        throw new AssertionError(bad);
-      }
-    };
-    assertTrue(RecognitionService.drain(context, stopped::get, false));
-    assertEquals(2, q.count("SELECT count(*) FROM answers"));
-    assertNull(
-      vault.number(store.file(items.getJSONObject(0).getString("image")), ArchiveModule.testDecision, () ->
-        false
-      )
-    );
-    assertEquals(0, decisions.get());
-  }
-
-  @Test
-  public void decisionsStopAndRecoveryKeepExactlyOneReceipt() throws Exception {
-    seed(3);
-    store.db.execSQL("UPDATE queue SET find_number=1");
-    var a = q.take();
-    assertTrue(q.finish(a, new Vault.Reply(200, answer("ready")), null));
-    assertFalse(new JSONObject(q.snapshot()).has("inbox"));
-    assertNull(q.take());
+    var saved = q.take();
+    q.finish(saved, new Vault.Reply(200, answer("saved")), null);
+    store.db.execSQL("UPDATE queue SET detected='0038' WHERE page='p-1'");
+    var pending = q.take();
+    store.db.execSQL("INSERT INTO answers VALUES(?,?)", new Object[] { pending.id, answer("pending") });
+    store.db.execSQL("UPDATE queue SET state='numbering',options='' WHERE page='p-2'");
+    store.db.execSQL("UPDATE queue SET state='sending' WHERE page='p-3'");
+    Requests.init(store.db);
+    Requests.init(store.db);
     q.recover(0);
-    q.numberResult(a, "38");
+    q.recover(0);
+    assertEquals(3, q.progress().getInt("done"));
+    assertEquals(1, q.pending());
+    assertEquals(1, q.count("SELECT count(*) FROM queue WHERE state='error' AND page='p-3'"));
     var inbox = new JSONObject(q.snapshot()).getJSONObject("inbox");
     assertTrue(inbox.getBoolean("separate"));
+    assertEquals("0038", inbox.getString("detected"));
+    assertEquals(answer("saved"), inbox.getString("body"));
+    q.ack(saved.id, true, "OK", "");
+    inbox = new JSONObject(q.snapshot()).getJSONObject("inbox");
+    assertTrue(inbox.getBoolean("separate"));
     assertFalse(inbox.has("detected"));
-    assertEquals(answer("ready"), inbox.getString("body"));
-    q.ack(a.id, true, "OK", "");
-    var b = q.take();
-    assertTrue(q.finish(b, new Vault.Reply(200, answer("next")), null));
-    q.stop();
-    q.numberResult(b, "39");
-    assertFalse(new JSONObject(q.snapshot()).getJSONObject("inbox").has("detected"));
+    assertEquals(answer("pending"), inbox.getString("body"));
+    q.ack(pending.id, true, "OK", "");
+    var calls = new AtomicInteger();
+    ArchiveModule.testApi = (file, opts) -> {
+      assertEquals(items.optJSONObject(3).optString("image"), file.getName());
+      calls.incrementAndGet();
+      return answer("waiting");
+    };
+    assertTrue(RecognitionService.drain(context, () -> false, false));
+    assertEquals(1, calls.get());
+    assertEquals(4, q.progress().getInt("done"));
+    assertTrue(new JSONObject(q.snapshot()).getJSONObject("inbox").getBoolean("separate"));
     assertEquals(0, q.pending());
-    assertEquals(2, q.progress().getInt("done"));
-    assertEquals(2, q.progress().getInt("total"));
   }
 
   @Test
-  public void stopBeforeNumberAndLegacyQueue() throws Exception {
+  public void moveAndUndoInvalidateHeaderEvenAfterReceipt() throws Exception {
+    seed(1);
+    var a = q.take();
+    q.finish(a, new Vault.Reply(200, answer("moved")), null);
+    var inbox = new JSONObject(q.snapshot()).getJSONObject("inbox");
+    assertFalse(inbox.getBoolean("separate"));
+    assertEquals("", inbox.getString("book"));
+    for (String book : List.of("b-moved", "")) {
+      var row = new JSONArray().put("p-1").put("version-1").put(a.image).put(1).put(0).put(0).put(book);
+      q.transaction(() -> {
+        q.publish(new JSONArray().put(row));
+        return null;
+      });
+    }
+    inbox = new JSONObject(q.snapshot()).getJSONObject("inbox");
+    assertTrue(inbox.getBoolean("separate"));
+    assertFalse(inbox.has("detected"));
+    assertEquals(answer("moved"), inbox.getString("body"));
+  }
+
+  @Test
+  public void originalQueueUsesHeadersAndOldTwoStepQueueIgnoresThem() throws Exception {
     seed(2);
     store.db.beginTransaction();
     try {
@@ -290,13 +263,13 @@ public class QueueTest {
       Requests.init(store.db);
       Requests.init(store.db);
       var a = q.take();
-      assertFalse(q.finish(a, new Vault.Reply(200, answer("old")), null));
+      q.finish(a, new Vault.Reply(200, answer("old")), null);
       assertFalse(new JSONObject(q.snapshot()).getJSONObject("inbox").getBoolean("separate"));
       q.ack(a.id, true, "OK", "");
       store.db.execSQL("UPDATE queue SET find_number=1");
       var b = q.take();
       q.stop();
-      assertFalse(q.finish(b, new Vault.Reply(200, answer("cancelled")), null));
+      q.finish(b, new Vault.Reply(200, answer("cancelled")), null);
       assertTrue(new JSONObject(q.snapshot()).getJSONObject("inbox").getBoolean("separate"));
       assertEquals(0, q.pending());
     } finally {

@@ -24,7 +24,7 @@ The screenshots show a test build with a shared fictional library. **This projec
 3. Create a notebook and move the pages into it. You can still view the original after adjusting the edges.
 4. To keep both copies up to date, [pair the devices over Wi-Fi](docs/SYNC.md). The apps exchange changes while both are open on the same network. Emptying the shared Trash also affects both copies.
 
-Scanning, importing and syncing require no API key. When you request handwriting recognition, the app sends the selected scans and instructions to the OpenAI API at your expense. On Android, recognizing an eligible scan may trigger a second paid request to Decisions to read the page number. Opening, importing or syncing a scan never triggers these requests. [Learn what the apps store and share](PRIVACY.md).
+Scanning, importing and syncing require no API key. When you request handwriting recognition, the app sends the selected scans and instructions to the OpenAI API at your expense. The same request reads the text and any clear page number. Opening, importing or syncing a scan never starts recognition. [Learn what the apps store and share](PRIVACY.md).
 
 ## Installation and builds
 

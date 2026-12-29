@@ -122,6 +122,24 @@ public class QueueUiTest extends Sandbox {
     }
   }
 
+  private void stopped(String text) throws Exception {
+    waitUntil("stop current lost", () -> count("SELECT count(*) FROM targets WHERE ready=1") == 1, 8000);
+    assertEquals(1, calls.size());
+    assertEquals(0, count("SELECT count(*) FROM queue"));
+    assertEquals(1, count("SELECT total FROM progress"));
+    assertEquals(1, count("SELECT done FROM progress"));
+    var saved = new JSONObject(store.read()).getJSONArray("edits");
+    for (int i = 0; i < saved.length(); i++) {
+      var e = saved.getJSONObject(i);
+      if (!e.getString("key").equals("p-1.answer") || e.isNull("value")) continue;
+      var answer = e.getJSONObject("value");
+      assertEquals("## " + text, answer.getString("text"));
+      assertEquals("", answer.getString("number"));
+      return;
+    }
+    fail("missing in-flight response");
+  }
+
   @Test
   public void stopInSettingsWithoutNotifications() throws Exception {
     archive(4, 0, false);
@@ -145,9 +163,7 @@ public class QueueUiTest extends Sandbox {
       tap("action-stop");
       waitUntil("stop pending", () -> new Requests(store).pending() == 1, 4000);
       hold.countDown();
-      waitUntil("stop current lost", () -> count("SELECT count(*) FROM targets WHERE ready=1") == 1, 8000);
-      assertEquals(1, calls.size());
-      assertEquals(0, new Requests(store).pending());
+      stopped("Stop");
     } finally {
       hold.countDown();
     }
@@ -175,9 +191,7 @@ public class QueueUiTest extends Sandbox {
       notifications[0].getNotification().actions[0].actionIntent.send();
       waitUntil("stop pending", () -> new Requests(store).pending() == 1, 5000);
       hold.countDown();
-      waitUntil("stop current lost", () -> count("SELECT count(*) FROM targets WHERE ready=1") == 1, 8000);
-      assertEquals(1, calls.size());
-      assertEquals(0, new Requests(store).pending());
+      stopped("Notification");
     } finally {
       hold.countDown();
     }
@@ -222,11 +236,14 @@ public class QueueUiTest extends Sandbox {
     }
   }
 
+  private static final String SAVED_OPTIONS =
+    "{\"model\":\"synthetic\",\"instructions\":\"Captured before upgrade\",\"service_tier\":\"default\"}";
+
   // These two tests run in different Android processes, without clearing the
-  // package in between. They use the real v2 library and queue on disk.
+  // package in between. Seed the previous two-step queue on disk.
   @Test
   public void seedRestart() throws Exception {
-    archive(3, 0, false);
+    archive(4, 0, false);
     open(true);
     RecognitionService.listener = null;
     Requests q = new Requests(store);
@@ -237,19 +254,30 @@ public class QueueUiTest extends Sandbox {
           .put("page", c.getString(0))
           .put("version", c.getString(1))
           .put("image", c.getString(2))
-          .put("options", new JSONObject().put("model", "synthetic"))
+          .put("findNumber", true)
+          .put("options", new JSONObject(SAVED_OPTIONS))
       );
     }
-    assertEquals(3, q.enqueue(items, store.revision()));
+    assertEquals(4, q.enqueue(items, store.revision()));
     var first = q.take();
     assertNotNull(first);
     q.finish(first, new Vault.Reply(200, QueueTest.answer("Before restart")), null);
     assertNotNull(q.take());
+    // One completed lookup and one interrupted after the OCR body was durable.
+    store.db.execSQL("UPDATE queue SET find_number=1,detected='0038' WHERE page='p-1'");
+    store.db.execSQL(
+      "INSERT INTO answers SELECT attempt,? FROM queue WHERE page='p-4'",
+      new Object[] { QueueTest.answer("Interrupted lookup") }
+    );
+    store.db.execSQL("UPDATE queue SET state='numbering',options='',find_number=1 WHERE page='p-4'");
     assertEquals(1, q.count("SELECT count(*) FROM queue WHERE state='received'"));
     assertEquals(1, q.count("SELECT count(*) FROM queue WHERE state='sending'"));
     assertEquals(1, q.count("SELECT count(*) FROM queue WHERE state='waiting'"));
     assertTrue(
-      context.getSharedPreferences("test", 0).edit().putInt("before", android.os.Process.myPid()).commit()
+      context.getSharedPreferences("test", 0).edit()
+        .putInt("before", android.os.Process.myPid())
+        .putLong("revision", store.revision())
+        .commit()
     );
   }
 
@@ -267,10 +295,15 @@ public class QueueUiTest extends Sandbox {
         1,
         new Requests(store).count("SELECT count(*) FROM targets WHERE page='p-3' AND image=?", file.getName())
       );
+      assertEquals(SAVED_OPTIONS, options);
       return QueueTest.answer("After restart");
     };
     open(true);
-    waitUntil("apply durable reply", () -> store.read().contains("Before restart"), 8000);
+    waitUntil("apply durable replies", () -> store.read().contains("Interrupted lookup"), 8000);
+    assertTrue(store.read().contains("Before restart"));
+    long before = context.getSharedPreferences("test", 0).getLong("revision", -1);
+    assertEquals(before + 2, store.revision());
+    assertEquals(3, q.progress().getInt("done"));
     assertEquals(1, q.count("SELECT count(*) FROM queue WHERE page='p-2' AND state='error'"));
     assertEquals(1, q.count("SELECT count(*) FROM queue WHERE page='p-3' AND state='waiting'"));
     assertTrue(calls.isEmpty());
@@ -285,7 +318,18 @@ public class QueueUiTest extends Sandbox {
     assertEquals(1, calls.size());
     assertEquals(0, q.pending());
     assertEquals(0, q.count("SELECT count(*) FROM answers"));
-    assertEquals(2, q.count("SELECT count(*) FROM targets WHERE ready=1"));
+    assertEquals(3, q.count("SELECT count(*) FROM targets WHERE ready=1"));
+    assertEquals(4, q.progress().getInt("done"));
+    assertEquals(4, q.progress().getInt("total"));
+    assertEquals(before + 3, store.revision());
+    var saved = new JSONObject(store.read()).getJSONArray("edits");
+    var numbers = new java.util.HashMap<String, String>();
+    for (int i = 0; i < saved.length(); i++) {
+      var e = saved.getJSONObject(i);
+      if (e.getString("key").endsWith(".answer") && !e.isNull("value"))
+        assertNull(numbers.put(e.getString("key"), e.getJSONObject("value").getString("number")));
+    }
+    assertEquals(java.util.Map.of("p-1.answer", "0038", "p-3.answer", "", "p-4.answer", ""), numbers);
     assertEquals(1, q.count("SELECT count(*) FROM queue WHERE page='p-2' AND state='error'"));
   }
 }

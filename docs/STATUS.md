@@ -22,9 +22,24 @@ In `make android-test`, `CarouselTest#neighbours` checks that the adjacent noteb
 
 In `make android-test`, `MotionTest#swipeHints` checks screen pixels during a drag. Horizontal actions show an icon above the stack. Vertical drags turn pages without an icon in the stack and show the corresponding action icon in the viewer. The test covers diagonal movement, reversal and cancellation without sending or deleting a scan.
 
-In `make android-test`, `PageNumberTest` and `QueueTest` use a mock API to check rotation, the auto label, manually editing and clearing a number, retaining text if Decisions fails and recovering the queue without repeating a request. In `make test-sync-android`, the Mac receives the automatic number and a manual edit takes precedence on the return trip. Sync never triggers recognition.
+In `make android-test`, `PageNumberTest` and `QueueTest` cover single-request numbering, rotation, the auto label, edits and explicit clearing. `QueueUiTest#seedRestart` and `#afterRestart` use two Android processes and synthetic SQLite rows from the previous queue format. They verify one archive revision per saved answer, no replay after uncertain delivery and one dispatch with the original options for the unsent job. A saved separate number survives and an interrupted lookup leaves the number blank even if the OCR header contains digits. This exercise does not install an older APK. Stopping from Settings or the notification drops waiting jobs and keeps the current text without assigning a new number. In `make test-sync-android`, the Mac receives the automatic number and a manual edit takes precedence on the return trip. Sync never triggers recognition.
 
 Synthetic tests cannot measure real handwriting recognition or handheld capture quality. Check distribution signatures, unauthenticated downloads and Homebrew installation for each [release](RELEASE.md).
+
+### Checking page numbers
+
+Run `make android-fixture` after setup to generate 24 JPEGs and `truth.json` under `mobile/android/app/src/androidTest/assets/numbers/`. The [generator](../scripts/android_assets.py) uses printed digits and hand-drawn stroke paths, rotations, dates, list items, a cover, a blank page, missing or ambiguous numbers, a partially hidden number and a bogus instruction. Keep the labels out of the prompt. The last sheet visibly says `007` but the first sheet already has `7` in this notebook.
+
+In `make android-test`, `PageNumberTest#batch` selects the entire notebook in the UI. The mock returns scripted headers. The test expects 24 distinct calls for 24 images, retained text, one cover hint and 15 assigned numbers. This verifies the app's handling of responses. Model accuracy remains unknown.
+
+**Optional paid comparison for the owner only.** Agree on a budget before running either arm. Use the same frozen JPEGs in manifest order and a fresh test notebook per run. Keep the same model, effort, service tier, empty optional prompts and orientation. Record the exact builds and date. Compare Android 0.1.60 (`aef71bda`, OCR plus eligible Decisions calls) with this build (OCR alone). Use one attempt per sheet in each arm, no retries. The two arms together can cost up to 72 requests. Do not send personal scans or labels.
+
+Record each returned candidate before the archive checks and the final automatic number separately. Compare candidates with `visible` (16 numbered sheets) and final values with `assigned` (15 eligible sheets). Match strings exactly, including leading zeros. Report the counts alongside each ratio.
+
+- Precision equals correct assignments divided by all assignments. Report it as undefined if none were assigned.
+- Coverage equals correct assignments divided by eligible sheets. Count missed numbers and wrong digits separately.
+- Count assignments on the nine sheets that must stay blank, including the duplicate. Report these errors separately from wrong digits on eligible sheets.
+- Compare request counts, cost, elapsed time, incomplete responses and missing text. Inspect each disagreement before release. A small synthetic sample cannot establish accuracy on real notebooks.
 
 ## Interface language and optional instructions
 

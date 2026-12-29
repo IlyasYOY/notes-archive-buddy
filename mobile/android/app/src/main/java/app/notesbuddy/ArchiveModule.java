@@ -28,7 +28,6 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
   private static final int PICK = 4100;
   // Set only by in-process Android instrumentation. Never exposed over the bridge.
   static volatile java.util.function.BiFunction<File, String, String> testApi;
-  static volatile java.util.function.BiFunction<File, String, String> testDecision;
 
   public String getName() {
     return "Archive";

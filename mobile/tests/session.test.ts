@@ -23,8 +23,8 @@ const payload = JSON.stringify({
 class Mock implements Bridge {
   revision = 5;
   calls = 0;
-  jobsSent: Job[] = [];
-  separate = true;
+  jobsSent: (Job & { book?: string })[] = [];
+  separate = false;
   detected?: unknown;
   body = '';
   collide = false;
@@ -40,7 +40,13 @@ class Mock implements Bridge {
       ...idle,
       jobs: this.jobsSent,
       inbox: this.body
-        ? { attempt: 'try', body: this.body, separate: this.separate, detected: this.detected }
+        ? {
+            attempt: 'try',
+            body: this.body,
+            book: this.jobsSent[0].book,
+            separate: this.separate,
+            detected: this.detected,
+          }
         : undefined,
     });
   }
@@ -112,6 +118,7 @@ test('events and duplicate gestures never repeat a dispatched request, inbox sur
   assert.equal(view(db.doc).page(id).answer?.text, '## Lake');
   assert.equal(db.calls, 1);
   assert.equal(db.body, '');
+  assert.equal(view(db.doc).page(id).answer?.number, '22');
   assert.equal(await session.request(db.doc, [id]), 0);
   assert.equal(history(db.doc, id).length, 0);
 });
@@ -319,6 +326,7 @@ test('only validated Decisions digits reach a matching scan, never the OCR heade
     const ids = view(db.doc).ids;
     await session.open();
     await session.request(db.doc, [ids[0]]);
+    db.separate = true;
     db.detected = candidate;
     db.body = payload;
     await session.refresh();
@@ -339,7 +347,6 @@ test('manual override, clearing, replacement or trash during recognition wins on
     const [id] = view(db.doc).ids;
     await session.request(db.doc, [id]);
     await session.change((d) => patch(d, { [id]: change }));
-    db.detected = '34';
     db.body = payload;
     await session.refresh();
     const p = view(db.doc).page(id);
@@ -353,7 +360,6 @@ test('manual override, clearing, replacement or trash during recognition wins on
   const [, id] = view(db.doc).ids;
   await session.request(db.doc, [id]);
   db.collide = true;
-  db.detected = '52';
   db.body = payload;
   await session.refresh();
   assert.equal(numberOf(view(db.doc).page(id)), '88');
@@ -370,9 +376,8 @@ test('partial retry keeps existing automatic number and manual confirmation disa
       [id]: { answer: { model: 'old', partial: true, cover: false, number: '7', text: 'fragment' } },
     }),
   );
-  assert.equal(requests(db.doc, idle, [id], true)[0].findNumber, false);
+  assert.equal(requests(db.doc, idle, [id], true)[0].allowNumber, false);
   await session.request(db.doc, [id], true);
-  db.detected = '88';
   db.body = payload;
   await session.refresh();
   assert.equal(numberOf(view(db.doc).page(id)), '7');
@@ -398,13 +403,12 @@ test('a number already in this notebook, cover, or an explicitly cleared number 
       [other]: { book, manual: '7' },
     }),
   );
-  assert.equal(requests(db.doc, idle, [other])[0].findNumber, false);
+  assert.equal(requests(db.doc, idle, [other])[0].allowNumber, false);
   await session.change((d) => patch(d, { [book]: { cover: '' }, [id]: { manual: '' } }));
-  assert.equal(requests(db.doc, idle, [id])[0].findNumber, false);
+  assert.equal(requests(db.doc, idle, [id])[0].allowNumber, false);
   await session.change((d) => patch(d, { [id]: { manual: null } }));
   await session.request(db.doc, [id]);
-  db.detected = '007';
-  db.body = payload;
+  db.body = payload.replace('|22|', '|007|');
   await session.refresh();
   assert.equal(numberOf(view(db.doc).page(id)), '');
   assert.equal(numberOf(view(db.doc).page(other)), '7');
@@ -434,4 +438,30 @@ test('opening and syncing a legacy OCR answer never queues a lookup or overrides
   assert.equal(numberOf(view(db.doc).page(id)), '14');
   assert.equal(automaticNumber(view(db.doc).page(id)), false);
   assert.equal(db.calls, 1);
+});
+
+test('sync during OCR protects manual numbers and explicit clears from either generation', async () => {
+  for (const separate of [false, true]) {
+    for (const manual of ['17', '']) {
+      const db = new Mock();
+      const session = new Session(db, () => {});
+      await session.open();
+      const [id] = view(db.doc).ids;
+      await session.request(db.doc, [id]);
+      const remote = patch(db.doc, { [id]: { manual } });
+      await session.acceptWifi(db.revision, {
+        edits: remote.edits.slice(db.doc.edits.length),
+        removed: [],
+      });
+      db.separate = separate;
+      db.detected = '0038';
+      db.body = payload;
+      await session.refresh();
+      const p = view(db.doc).page(id);
+      assert.equal(numberOf(p), manual);
+      assert.equal(p.answer?.number, '');
+      assert.equal(p.answer?.text, '## Lake');
+      assert.equal(db.calls, 1);
+    }
+  }
 });
