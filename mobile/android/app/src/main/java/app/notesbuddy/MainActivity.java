@@ -39,9 +39,6 @@ public final class MainActivity extends ReactActivity {
 
   protected void onCreate(Bundle state) {
     super.onCreate(null);
-    WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView()).setAppearanceLightStatusBars(
-      true
-    );
     ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content), (v, win) -> {
       var insets = win.getInsets(
         WindowInsetsCompat.Type.systemBars() |

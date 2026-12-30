@@ -9,10 +9,8 @@ import {
   Linking,
   requireNativeComponent,
   StyleSheet,
-  useWindowDimensions,
   Alert,
   AppState,
-  Modal,
   NativeModules,
   PermissionsAndroid,
   Pressable,
@@ -304,11 +302,17 @@ export function WifiBadge({ wifi, inert }: { wifi: Wifi; inert?: boolean }) {
 }
 
 const Preview = requireNativeComponent<ViewProps>('BuddyPairCamera');
+const previewArea = {
+  flex: 1,
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 18,
+  paddingHorizontal: 20,
+  paddingBottom: 32,
+} as const;
 
-function PairPreview({ foreground }: { foreground: boolean }) {
-  const { width, height } = useWindowDimensions();
+function PairPreview({ foreground, side }: { foreground: boolean; side: number }) {
   const [status, setStatus] = useState<'request' | 'allowed' | 'denied' | 'error'>('request');
-  const side = Math.max(140, Math.min(width - 40, height - 210, 440));
   useEffect(() => {
     let live = true;
     const permission = PermissionsAndroid.PERMISSIONS.CAMERA;
@@ -345,7 +349,7 @@ function PairPreview({ foreground }: { foreground: boolean }) {
         <Btn testID="wifi-app-settings" label={t('Настройки приложения')} on={() => void Linking.openSettings()} />
       </>
     );
-  if (!foreground || status !== 'allowed') return null;
+  if (!foreground || status !== 'allowed' || !side) return null;
   return (
     <>
       <View
@@ -393,88 +397,84 @@ function PairPreview({ foreground }: { foreground: boolean }) {
 }
 
 export function WifiPanel({ wifi }: { wifi: Wifi }) {
-  if (!wifi.shown) return null;
   const { paired, unlinking, last, phase, confirm } = wifi.state;
+  const [side, setSide] = useState(0);
   return (
-    <Modal visible animationType="fade" onRequestClose={wifi.close}>
-      <View style={s.screen}>
-        <Header title={t('Синхронизация')} back={wifi.close} />
-        {paired ? (
-          <Body>
-            <View style={s.panel}>
-              <View style={s.row}>
-                <WifiMark wifi={wifi} />
-                <Text style={s.heading}>{unlinking ? t('Обмен остановлен') : 'Mac'}</Text>
-              </View>
-              <Text testID={'wifi-phase-' + phase} style={s.sub}>
-                {unlinking ? t('Ждём Mac для разрыва пары') : t(labels[phase] ?? labels.idle)}
-              </Text>
-              {!!last && !unlinking && (
-                <Text style={s.sub}>
-                  {t('Последний обмен ·')}{' '}
-                  {new Date(last).toLocaleString(language === 'en' ? 'en-US' : 'ru-RU')}
-                </Text>
-              )}
+    <>
+      <Header title={t('Синхронизация')} back={wifi.close} />
+      {paired ? (
+        <Body>
+          <View style={s.panel}>
+            <View style={s.row}>
+              <WifiMark wifi={wifi} />
+              <Text style={s.heading}>{unlinking ? t('Обмен остановлен') : 'Mac'}</Text>
             </View>
-            {unlinking ? (
-              <Btn
-                testID="wifi-forget"
-                label={t('Забыть только здесь')}
-                quiet
-                danger
-                on={() => wifi.unlink(true)}
-              />
-            ) : (
-              <>
-                <Btn
-                  testID="wifi-refresh"
-                  label={t('Обновить сейчас')}
-                  primary
-                  on={wifi.refresh}
-                  disabled={phase === 'sync'}
-                />
-                <Btn testID="wifi-unlink" label={t('Разорвать пару')} quiet danger on={() => wifi.unlink()} />
-              </>
+            <Text testID={'wifi-phase-' + phase} style={s.sub}>
+              {unlinking ? t('Ждём Mac для разрыва пары') : t(labels[phase] ?? labels.idle)}
+            </Text>
+            {!!last && !unlinking && (
+              <Text style={s.sub}>
+                {t('Последний обмен ·')}{' '}
+                {new Date(last).toLocaleString(language === 'en' ? 'en-US' : 'ru-RU')}
+              </Text>
             )}
-          </Body>
-        ) : (
-          <View
-            style={{
-              flex: 1,
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 18,
-              paddingHorizontal: 18,
-              paddingBottom: 32,
-            }}
-          >
-            {confirm ? (
-              <>
-                <Text
-                  style={{
-                    fontFamily: 'monospace',
-                    fontSize: 30,
-                    color: green,
-                    letterSpacing: 3,
-                  }}
-                >
-                  {confirm.slice(0, 4)} {confirm.slice(4)}
-                </Text>
-                <Text style={s.sub}>{t('Подтверди на Mac')}</Text>
-              </>
-            ) : phase === 'connecting' ? (
-              <ActivityIndicator color={green} />
-            ) : phase !== 'idle' ? (
-              <>
-                <Text style={s.sub}>{t(labels[phase] ?? labels.idle)}</Text>
-                <Btn label={t('Повторить')} on={() => void bridge.cancel()} />
-              </>
-            ) : wifi.scan ? (
-              <PairPreview foreground={wifi.foreground} />
-            ) : null}
           </View>
-        )}
-      </View>
-    </Modal>
+          {unlinking ? (
+            <Btn
+              testID="wifi-forget"
+              label={t('Забыть только здесь')}
+              quiet
+              danger
+              on={() => wifi.unlink(true)}
+            />
+          ) : (
+            <>
+              <Btn
+                testID="wifi-refresh"
+                label={t('Обновить сейчас')}
+                primary
+                on={wifi.refresh}
+                disabled={phase === 'sync'}
+              />
+              <Btn testID="wifi-unlink" label={t('Разорвать пару')} quiet danger on={() => wifi.unlink()} />
+            </>
+          )}
+        </Body>
+      ) : (
+        <View
+          style={previewArea}
+          onLayout={({ nativeEvent: { layout } }) => {
+            const width = layout.width - 2 * previewArea.paddingHorizontal;
+            const height = layout.height - previewArea.paddingBottom - previewArea.gap - s.sub.lineHeight;
+            setSide(Math.max(140, Math.min(width, height, 440)));
+          }}
+        >
+          {confirm ? (
+            <>
+              <Text
+                style={{
+                  fontFamily: 'monospace',
+                  fontSize: 30,
+                  color: green,
+                  letterSpacing: 3,
+                }}
+              >
+                {confirm.slice(0, 4)} {confirm.slice(4)}
+              </Text>
+              <Text style={s.sub}>{t('Подтверди на Mac')}</Text>
+            </>
+          ) : phase === 'connecting' ? (
+            <ActivityIndicator color={green} />
+          ) : phase !== 'idle' ? (
+            <>
+              <Text style={s.sub}>{t(labels[phase] ?? labels.idle)}</Text>
+              <Btn label={t('Повторить')} on={() => void bridge.cancel()} />
+            </>
+          ) : wifi.scan ? (
+            <PairPreview foreground={wifi.foreground} side={side} />
+          ) : null}
+        </View>
+      )}
+    </>
   );
 }

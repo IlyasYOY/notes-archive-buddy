@@ -86,6 +86,32 @@ public class WifiTest extends Sandbox {
     return ready.get();
   }
 
+  private void checkSystemBars(String headerButton) {
+    if (!physical) checkSystemBars(find(headerButton).getVisibleCenter().y, false);
+  }
+
+  // Both English titles start with S. Compare the rendered glyph, not the text container.
+  private Rect initialS(String title) {
+    Rect bounds = phone.findObject(By.text(title)).getVisibleBounds();
+    Bitmap screen = instr.getUiAutomation().takeScreenshot();
+    try {
+      Rect letter = new Rect();
+      for (int x = bounds.left; x < bounds.right; x++) {
+        boolean ink = false;
+        for (int y = bounds.top; y < bounds.bottom; y++) {
+          if (Color.red(screen.getPixel(x, y)) >= 128) continue;
+          letter.union(x, y, x + 1, y + 1);
+          ink = true;
+        }
+        if (!ink && !letter.isEmpty()) break;
+      }
+      assertFalse(letter.isEmpty());
+      return letter;
+    } finally {
+      screen.recycle();
+    }
+  }
+
   @After
   public void teardown() throws Exception {
     if (!physical) end();
@@ -124,10 +150,15 @@ public class WifiTest extends Sandbox {
     open(false);
     tap("action-settings");
     assertFalse(phone.hasObject(By.res("wifi-settings")));
+    Rect settingsTitle = null;
     if (!physical) {
       String before = store.read();
+      scrollToSetting("choose-language");
+      tap("choose-language");
       tap("language-en");
-      waitUntil("English interface", () -> find("language-en").isChecked(), 5000);
+      waitUntil("English interface", () -> phone.hasObject(By.desc("Language, English")), 5000);
+      checkSystemBars("action-back");
+      settingsTitle = initialS("Settings");
       assertEquals(before, store.read());
     }
     back();
@@ -144,13 +175,16 @@ public class WifiTest extends Sandbox {
       }
       waitUntil("permission fallback", () -> phone.hasObject(settings), 6000);
       assertFalse(streaming(null));
+      checkSystemBars("action-back");
+      assertEquals(settingsTitle, initialS("Sync"));
       back();
-      find("wifi-badge");
+      checkSystemBars("wifi-badge");
       instr.getUiAutomation().grantRuntimePermission(context.getPackageName(), "android.permission.CAMERA");
     }
     tap("wifi-badge");
     if (!mode.equals("imagefile")) {
       waitUntil("inline camera streaming", () -> streaming(null), 10000);
+      checkSystemBars("action-back");
       back();
       waitUntil("camera released", () -> !streaming(null), 5000);
       tap("wifi-badge");
@@ -184,12 +218,14 @@ public class WifiTest extends Sandbox {
     long rev = store.revision();
     long last = prefs.getLong("last", 0);
     waitUntil("archive up to date", () -> phone.hasObject(By.res("wifi-phase-ok")), 8000);
+    checkSystemBars("action-back");
     tap("wifi-refresh");
     waitUntil("second receipt", () -> prefs.getLong("last", 0) > last, 20000);
     assertEquals(rev, store.revision());
     assertTrue(calls.isEmpty());
     back();
     find("wifi-badge");
+    checkSystemBars("wifi-badge");
     phone.pressHome();
     android.os.SystemClock.sleep(900);
     long receipt = prefs.getLong("last", 0);

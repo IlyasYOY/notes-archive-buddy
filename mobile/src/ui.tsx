@@ -169,10 +169,19 @@ export function Header({
   inert?: boolean;
   children?: React.ReactNode;
 }) {
+  const [width, setWidth] = React.useState(0);
   return (
     <View style={s.header}>
       {back && <IconButton name="back" label={t('Назад')} on={back} inert={inert} />}
-      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.68} style={s.title}>
+      {/* Android keeps the fitted text size across resizes. Refit from the title style on each width. */}
+      <Text
+        key={width}
+        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.68}
+        style={s.title}
+      >
         {title}
       </Text>
       {children}

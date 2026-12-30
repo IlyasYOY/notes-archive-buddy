@@ -13,7 +13,9 @@ import {
   ScrollView,
   useWindowDimensions,
   Keyboard,
+  requireNativeComponent,
   StyleSheet,
+  ViewProps,
 } from 'react-native';
 import { Book, Library, Settings, models, efforts, templates, numberOf } from './archive';
 import {
@@ -222,18 +224,22 @@ export function BookForm({
     </>
   );
 }
-function Dropdown({
+const MenuScrim = requireNativeComponent<ViewProps>('BuddyMenuScrim');
+
+function Dropdown<T extends string>({
   id,
   label,
   value,
   options,
+  title,
   change,
 }: {
   id: string;
   label: string;
-  value: string;
-  options: string[];
-  change: (v: string) => void;
+  value: T;
+  options: T[];
+  title: (v: T) => string;
+  change: (v: T) => void;
 }) {
   const anchor = useRef<View>(null);
   const { height, width } = useWindowDimensions();
@@ -243,10 +249,6 @@ function Dropdown({
     expand(false);
     set(null);
   };
-  const title = (v: string) =>
-    id === 'effort'
-      ? effortLabel(v)
-      : v.replace(/^gpt-([\d.]+)-(\w)(\w+)$/, (_, n, a, b) => 'GPT-' + n + ' ' + a.toUpperCase() + b);
   function open() {
     Keyboard.dismiss();
     expand(true);
@@ -292,11 +294,9 @@ function Dropdown({
       </Pressable>
       {menu && (
         <Modal transparent visible onRequestClose={close} animationType="fade">
-          <Pressable
-            style={[StyleSheet.absoluteFill, { backgroundColor: '#142b241c' }]}
-            accessibilityLabel={t('Закрыть меню')}
-            onPress={close}
-          />
+          <Pressable style={StyleSheet.absoluteFill} accessibilityLabel={t('Закрыть меню')} onPress={close}>
+            <MenuScrim style={StyleSheet.absoluteFill} pointerEvents="none" />
+          </Pressable>
           <View
             style={{
               position: 'absolute',
@@ -397,35 +397,6 @@ export function Preferences({
         <IconButton name="trash" id="open-trash" label={t('Корзина')} on={trash} />
       </Header>
       <Body>
-        <View style={[s.between, { flexWrap: 'wrap', rowGap: 4 }]}>
-          <Text style={s.heading}>{t('Язык')}</Text>
-          <View
-            accessibilityRole="radiogroup"
-            accessibilityLabel={t('Язык')}
-            style={{ flexDirection: 'row', flexWrap: 'wrap', maxWidth: '100%', backgroundColor: sand, borderRadius: 14 }}
-          >
-            {(['system', 'en', 'ru'] as const).map((code) => (
-              <Pressable
-                key={code}
-                testID={'language-' + code}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: language === code }}
-                onPress={() => chooseLanguage(code)}
-                style={{
-                  minHeight: 48,
-                  paddingHorizontal: 9,
-                  justifyContent: 'center',
-                  borderRadius: 14,
-                  backgroundColor: language === code ? green : 'transparent',
-                }}
-              >
-                <Text style={{ fontSize: 15, fontWeight: '600', color: language === code ? 'white' : ink }}>
-                  {code === 'system' ? t('Системный') : code === 'en' ? 'English' : 'Русский'}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
         <QueuePanel queue={queue} control={control} />
         <Text style={s.heading}>OpenAI API</Text>
         <Text style={s.sub}>
@@ -460,6 +431,9 @@ export function Preferences({
           label={t('Модель')}
           value={v.model}
           options={models}
+          title={(model) =>
+            model.replace(/^gpt-([\d.]+)-(\w)(\w+)$/, (_, n, a, b) => 'GPT-' + n + ' ' + a.toUpperCase() + b)
+          }
           change={(model) =>
             edit({ ...v, model, effort: model !== models[0] && v.effort === 'none' ? 'medium' : v.effort })
           }
@@ -469,6 +443,7 @@ export function Preferences({
           label={t('Уровень рассуждения')}
           value={v.effort}
           options={efforts.slice(v.model === models[0] ? 0 : 1)}
+          title={effortLabel}
           change={(effort) => edit({ ...v, effort })}
         />
         <View style={s.between}>
@@ -490,6 +465,14 @@ export function Preferences({
           multi
         />
         <Btn testID="save-settings" label={t('Сохранить настройки')} primary on={() => save(v.prompt.trim() ? v : { ...v, prompt: '' })} />
+        <Dropdown
+          id="language"
+          label={t('Язык')}
+          value={language}
+          options={['system', 'en', 'ru']}
+          title={(code) => (code === 'system' ? t('Системный') : code === 'en' ? 'English' : 'Русский')}
+          change={chooseLanguage}
+        />
         <Text style={s.heading}>{t('Резервные копии')}</Text>
         <Text style={s.sub}>
           {t(

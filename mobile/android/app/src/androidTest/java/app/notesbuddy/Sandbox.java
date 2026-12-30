@@ -7,10 +7,13 @@ import android.content.*;
 import android.graphics.*;
 import android.os.*;
 import android.view.*;
+import android.view.inspector.WindowInspector;
+import androidx.core.graphics.ColorUtils;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.*;
 import java.io.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import org.json.*;
@@ -180,6 +183,56 @@ class Sandbox {
   void tap(String id) {
     find(id).click();
     pause(700);
+  }
+
+  void checkSystemBars(int headerY, boolean menu) {
+    int paper = context.getColor(R.color.paper);
+    int expected = menu ? ColorUtils.compositeColors(context.getColor(R.color.menu_scrim), paper) : paper;
+    // Sample away from the clock, cutout and gesture handle, after any dialog fade.
+    waitUntil(
+      "system bars match the screen",
+      () -> {
+        Bitmap screen = instr.getUiAutomation().takeScreenshot();
+        try {
+          int w = screen.getWidth(), h = screen.getHeight();
+          int surface = screen.getPixel(w / 50, headerY);
+          // Compositor rounding may differ by a channel step from ColorUtils.
+          return Math.abs(Color.luminance(surface) - Color.luminance(expected)) < 0.01 &&
+            screen.getPixel(w / 3, h / 120) == surface &&
+            screen.getPixel(w / 3, h - 1 - h / 120) == surface;
+        } finally {
+          screen.recycle();
+        }
+      },
+      3000
+    );
+    if (Build.VERSION.SDK_INT >= 30) {
+      int lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS |
+        WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+      AtomicBoolean darkIcons = new AtomicBoolean();
+      instr.runOnMainSync(() -> {
+        for (View root : WindowInspector.getGlobalWindowViews()) {
+          if (!root.hasWindowFocus()) continue;
+          int appearance = root.getWindowInsetsController().getSystemBarsAppearance();
+          darkIcons.set((appearance & lightBars) == lightBars);
+        }
+      });
+      assertTrue("dark status and navigation icons on paper", darkIcons.get());
+    }
+  }
+
+  void scrollToSetting(String id) {
+    int x = phone.getDisplayWidth() / 2,
+      h = phone.getDisplayHeight();
+    for (int i = 0; i < 5; i++) {
+      UiObject2 v = phone.findObject(By.res(id));
+      if (
+        v != null && v.getVisibleBounds().height() > h * .035 && v.getVisibleBounds().centerY() < h * .94
+      ) return;
+      phone.swipe(x, (int) (h * .79), x, (int) (h * .28), 32);
+      SystemClock.sleep(480);
+    }
+    find(id);
   }
 
   void click(String name) {
