@@ -8,7 +8,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application android:name=".Buddy" android:allowBackup="false" android:usesCleartextTraffic="false"
-        android:label="Notes Archive Buddy" android:icon="@drawable/book" android:theme="@style/Theme.AppCompat.Light.NoActionBar">
+        android:label="Notes Archive Buddy" android:icon="@drawable/book" android:theme="@style/Theme.NotesBuddy">
         <service android:name=".RecognitionService" android:exported="false"
             android:foregroundServiceType="dataSync"/>
         <receiver android:name=".RecognitionService$Stop" android:exported="false"/>

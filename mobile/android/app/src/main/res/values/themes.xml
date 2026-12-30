@@ -1,0 +1,13 @@
+<resources>
+    <!-- Match ui.tsx's paper surface, which stays light in system night mode. -->
+    <color name="paper">#faf9f4</color>
+    <color name="menu_scrim">#1c142b24</color>
+    <style name="Theme.NotesBuddy" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:statusBarColor">@color/paper</item>
+        <item name="android:navigationBarColor">@color/paper</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
+</resources>

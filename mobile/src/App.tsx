@@ -206,7 +206,8 @@ export default function App() {
   }
   function back() {
     if (preparing.current || closing) return true;
-    if (moving) move(false);
+    if (wifi.shown) wifi.close();
+    else if (moving) move(false);
     else if (draft) {
       setDraft(null);
       pop();
@@ -468,6 +469,7 @@ export default function App() {
           )}
         </View>
       );
+    if (wifi.shown) return <WifiPanel wifi={wifi} />;
     if (screen === 'organize') return <Organizer index={a} shelf={shelf} back={back} />;
     if (draft) return <Editor draft={draft} back={back} confirm={confirm} />;
     if (screen === 'photoPicker') return null;
@@ -721,7 +723,6 @@ export default function App() {
   const viewing = !!page && (screen === 'page' || creating) && !draft;
   return (
     <View style={s.screen}>
-      <WifiPanel wifi={wifi} />
       {issue && (
         <IssuePanel
           issue={issue}

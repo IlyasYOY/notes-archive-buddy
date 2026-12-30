@@ -18,6 +18,10 @@ Mac-only changes in `native/` or known Mac scripts skip Android. Android-only ch
 
 ### Android scenarios
 
+On the emulator, `WifiTest` in `make test-sync-android` compares the size and position of the first letter of Sync and Settings. It checks that both system bars match the screen and request dark icons after camera permission is denied, after pairing and on return to Notebooks. The run without `NAB_QR_AVD` also checks the live preview before supplying the test invitation. With `NAB_QR_AVD`, CameraX reads the invitation directly from the virtual camera.
+
+In `make android-test`, `SettingsTest` and `LanguageTest` sample the header and both system bars with the Model, Reasoning level and Language menus open. They check the shared tint, icon contrast settings and the return to the original background after selection or Back.
+
 In `make android-test`, `OverviewTest` injects two touchscreen pointers into the open Stack and a notebook with 1, 20 or 100 synthetic pages. It checks the page ID after scrolling and tapping, the held thumbnail’s bounds and checked state, and transition frames for both entry paths. It also checks Back, rotation, filters, parallel movement, pinch-out, reversal and cancellation. The accessibility test activates the custom action with reduced motion. The resize test changes the available width during a pinch and after scrolling. Both run without modifying system settings. The archive revision and mock request count must stay unchanged.
 
 In `make android-test`, `CameraTest#torch` opens the scanner from Notebooks and uses a simulated rear light with the virtual camera. It checks both button states, rotation, backgrounding, review and exit. With a second camera it also checks switching lenses and capturing another spread. `ScanTorchTest` covers repeated taps, disconnection, delayed results, failed commands and external switch-off. Verifying the LED and exposure on paper requires a phone.
@@ -51,7 +55,7 @@ Record each returned candidate before the archive checks and the final automatic
 
 ## Interface language and optional instructions
 
-On Android, `LanguageTest` in `make android-test` switches the interface in Settings, checks an active notification and its channel, then reopens the app in a new process. On macOS, `make test-mac-window` opens Settings with `⌘,`, changes the language, checks the menu and page counts, and relaunches the test app. `make test-mac-bundle` verifies the packaged language resources.
+On Android, `LanguageTest` in `make android-test` checks the drop-down between Save Settings and Backups, selects all three language options and dismisses the menu with Back. It checks the unsaved reasoning level, an active notification and its channel, then reopens the app in a new process. On macOS, `make test-mac-window` opens Settings with `⌘,`, changes the language, checks the menu and page counts, and relaunches the test app. `make test-mac-bundle` verifies the packaged language resources.
 
 With no saved choice, verify that System selects the first supported language in the system list. In an isolated test profile, try German followed by Russian and English, then German alone. Expect Russian and then English. Verify that a manual choice survives a change in system language and a restart. Switch back to System to resume following the device.
 

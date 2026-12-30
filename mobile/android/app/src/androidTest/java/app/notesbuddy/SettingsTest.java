@@ -3,7 +3,6 @@ package app.notesbuddy;
 import static org.junit.Assert.*;
 
 import android.net.Uri;
-import android.os.SystemClock;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.uiautomator.*;
 import java.io.*;
@@ -26,38 +25,24 @@ public class SettingsTest extends Sandbox {
     end();
   }
 
-  void scrollTo(String id) {
-    int x = phone.getDisplayWidth() / 2,
-      h = phone.getDisplayHeight();
-    for (int i = 0; i < 5; i++) {
-      UiObject2 v = phone.findObject(By.res(id));
-      if (
-        v != null && v.getVisibleBounds().height() > h * .035 && v.getVisibleBounds().centerY() < h * .94
-      ) return;
-      phone.swipe(x, (int) (h * .79), x, (int) (h * .28), 32);
-      SystemClock.sleep(480);
-    }
-    find(id);
-  }
-
   @Test
   public void optionalInstructions() throws Exception {
     archive(1, 0, false);
     open(true);
     for (String value : new String[] { "Keep dates", "" }) {
       tap("action-settings");
-      scrollTo("general-instructions");
+      scrollToSetting("general-instructions");
       var field = find("general-instructions");
       if (value.isEmpty()) assertEquals("Keep dates", field.getText());
       else assertTrue(field.getText() == null || field.getText().isEmpty() || field.getText().equals(field.getContentDescription()));
       field.setText(value);
       pause(300);
-      scrollTo("save-settings");
+      scrollToSetting("save-settings");
       tap("save-settings");
       find("action-settings");
     }
     tap("action-settings");
-    scrollTo("general-instructions");
+    scrollToSetting("general-instructions");
     var cleared = find("general-instructions");
     assertTrue(cleared.getText() == null || cleared.getText().isEmpty() || cleared.getText().equals(cleared.getContentDescription()));
     assertTrue(calls.isEmpty());
@@ -69,17 +54,23 @@ public class SettingsTest extends Sandbox {
     open(true);
     tap("action-settings");
     assertTrue(find("choose-model").getContentDescription().contains("Luna"));
+    int headerY = find("action-back").getVisibleCenter().y;
+    checkSystemBars(headerY, false);
     photo("settings");
     tap("choose-effort");
+    checkSystemBars(headerY, true);
     photo("efforts");
     tap("effort-none");
+    checkSystemBars(headerY, false);
     tap("choose-model");
+    checkSystemBars(headerY, true);
     photo("models");
     tap("model-gpt-6.2-sol");
     tap("choose-effort");
     assertTrue(find("effort-medium").isSelected());
     assertFalse(phone.hasObject(By.res("effort-none")));
     back();
+    checkSystemBars(headerY, false);
     back();
     tap("action-settings");
     assertTrue(find("choose-model").getContentDescription().contains("Luna"));
@@ -90,7 +81,7 @@ public class SettingsTest extends Sandbox {
     tap("fast-mode");
     assertTrue(find("fast-mode").isChecked());
     photo("changed");
-    scrollTo("save-settings");
+    scrollToSetting("save-settings");
     tap("save-settings");
     find("action-settings");
     assertTrue(store.read().contains("gpt-6.3-astra"));
@@ -201,7 +192,7 @@ public class SettingsTest extends Sandbox {
     scan.stage(ScanGate.Stage.EDGES);
     scan.stage(ScanGate.Stage.SHOT_ERROR);
     tap("action-settings");
-    scrollTo("export-logs");
+    scrollToSetting("export-logs");
     photo("location");
     tap("export-logs");
     BySelector save = By.text(Pattern.compile("(?iu)save|сохранить"));

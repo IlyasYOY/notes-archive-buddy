@@ -52,6 +52,8 @@ For images, choose a name and location in the Android file picker. Both actions 
 
 ## Recognition and backups
 
+In Settings, open **Language** just above **Backups**. **System** follows your device by default. Selecting **English** or **Русский** changes the interface immediately and saves the choice on this device.
+
 Capture and import run locally. Once paired, new entries sync automatically to the Mac over Wi-Fi. To request recognition, enter your key in Settings. Choose the model and reasoning level from the drop-down lists. Luna supports the **None** reasoning level. Switching to another model with **None** selected sets the level to **Medium**. The defaults are Luna, Medium and Fast off.
 
 General instructions are optional. The field starts empty. Add instructions in Settings if needed, or clear the field and save to remove them. Each notebook can have its own instructions, even when the general field is empty.
