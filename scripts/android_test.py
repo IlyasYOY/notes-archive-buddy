@@ -59,8 +59,14 @@ GROUPS = (
     "MotionTest#status",
     "MotionTest#filter",
     "ScannerTest",
+    "singlepage.Engine02Test",
+    "singlepage.Engine03Test",
+    "singlepage.Engine05Test",
+    "singlepage.Fresh06Test",
+    "singlepage.SinglePageTest",
     "ScanTorchTest",
     "FlowTest#nativeArchive",
+    "FlowTest#explicitSpread",
     "RetentionTest",
     "QueueTest",
     "PageNumberTest#seedRestart",
@@ -103,6 +109,8 @@ GROUPS = (
     "DeckTest#largeCollection",
     "CameraTest#quickExplanation",
     "CameraTest#torch",
+    "CameraTest#manualReviewAndRetry",
+    "CameraTest#manualAndAutoRace",
     "CameraTest#blockedWriteAndRetry",
     "CameraTest#quickSelectionAndRetake",
     "CameraTest#reviewWhileSending",
@@ -127,7 +135,7 @@ def main():
         subprocess.run([*adb, "install", "-r", folder / name], check=True)
     total = 0
     second_camera = os.environ.get("NAB_SECOND_CAMERA") == "1"
-    groups = GROUPS + (("CameraTest#twoSpreads",) if second_camera else ())
+    groups = GROUPS + (("CameraTest#twoPages",) if second_camera else ())
     failed = []
     for group in groups:
         print(f"== {group} ==", flush=True)

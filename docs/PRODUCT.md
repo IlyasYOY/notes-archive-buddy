@@ -4,7 +4,7 @@ Each client keeps a full copy of the archive and works independently. Scanning s
 
 ## From photo to text
 
-1. Capture or import an image. Edge detection, perspective correction, orientation detection and spread splitting run locally.
+1. Capture one full page at a time in the Android camera, automatically or with the explicit Capture page button. The scanner validates the full photograph against the current view and prepares one page locally. A deliberate spread can still be split locally through an explicit review action if a single page was not identified. Imports and the Mac scanner retain their existing local perspective correction, orientation detection and spread splitting.
 2. New pages go into the Stack. Move them into a notebook and optionally choose a page as its cover.
 3. Request recognition for selected pages. Each response belongs to a specific scan version. Adjusting edges or requesting recognition again must preserve previous results.
 4. Once you confirm pairing, [sync](SYNC.md) transfers originals, pages, notebooks and recognized text. The paid request queue and keys stay on the device.

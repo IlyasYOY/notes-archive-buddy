@@ -20,6 +20,8 @@ final class ScanGate {
     BLUR,
     HOLD,
     TRACKING,
+    CONFIRMING,
+    MANUAL_READY,
     PROCESSING,
     SAVED,
     DUPLICATE,

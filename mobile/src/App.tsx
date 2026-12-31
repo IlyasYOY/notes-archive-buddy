@@ -761,8 +761,8 @@ export default function App() {
             position((current) => ({ ...current, 'quick/': { top: '', ids: [] } }));
             push('quick');
           }}
-          save={async (file, images) => {
-            await session.capture(file, images);
+          save={async (file, images, full) => {
+            await session.capture(file, images, full);
             for (const image of images) captured.current.add(image);
           }}
         />

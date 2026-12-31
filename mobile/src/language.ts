@@ -191,6 +191,20 @@ const english = {
   'Убери то, что закрывает лист': 'Uncover the page',
   'Не двигай телефон': 'Hold the phone still',
   'Уточняю границы': 'Refining edges',
+  'Проверяю неподвижность страницы': 'Checking page is still',
+  'Нажми, чтобы снять страницу': 'Tap to capture the page',
+  Автосъёмка: 'Auto capture',
+  'Снять страницу': 'Capture page',
+  'Снимает и обрезает одну страницу локально, без распознавания текста.':
+    'Captures and crops a page locally, without text recognition.',
+  'Проверка снимка': 'Review capture',
+  Разворот: 'Spread',
+  'Проверь границы обеих страниц перед сохранением.': 'Check both page edges before saving.',
+  'Не удалось определить разворот. Повтори попытку или сохрани оригинал.':
+    'Could not detect a spread. Try again or save the original.',
+  'Проверь границы страницы перед сохранением.': 'Check the page edges before saving.',
+  'Границы страницы не определены. Можно переснять или сохранить фото целиком.':
+    'Page edges were not detected. Retake the photo or save the whole image.',
   Обрабатываю: 'Processing',
   'Готово. Можно листать дальше': 'Saved. Turn the page',
   'Уже снято. Можно листать дальше': 'Already scanned. Turn the page',

@@ -689,6 +689,26 @@ final class Vision {
 
   // Auto preparation only. Orientation changes to an archived scan are metadata.
   List<String> prepare(File file, boolean full, double[] expected) throws Exception {
+    return prepare(file, full, expected, false);
+  }
+
+  // Explicit review action only: never infer a spread during single-page capture.
+  static String spreadName(String source, int side) {
+    return UUID.nameUUIDFromBytes(("spread/" + source + "/" + side)
+      .getBytes(java.nio.charset.StandardCharsets.UTF_8)) + ".png";
+  }
+
+  List<String> prepareSpread(File file) throws Exception {
+    try {
+      return prepare(file, false, null, true);
+    } catch (Exception | OutOfMemoryError error) {
+      for (int side = 0; side < 2; side++)
+        new File(file.getParentFile(), spreadName(file.getName(), side)).delete();
+      throw error;
+    }
+  }
+
+  private List<String> prepare(File file, boolean full, double[] expected, boolean spreadOnly) throws Exception {
     try (Pool p = new Pool()) {
       android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
       opts.inJustDecodeBounds = true;
@@ -727,11 +747,12 @@ final class Vision {
       }
       Mat sheet = turn(src, orientation(src, p), p);
       Fold fold = sheet.width() > sheet.height() * 1.09 ? seam(sheet, p) : null;
+      if (spreadOnly && fold == null) throw new IOException("Не удалось определить разворот");
       List<String> pages = new ArrayList<>();
       for (int side = 0; side < (fold == null ? 1 : 2); side++) {
         try (Pool local = new Pool()) {
           Mat part = portion(sheet, fold, side, local);
-          String name = UUID.randomUUID() + ".png";
+          String name = spreadOnly ? spreadName(file.getName(), side) : UUID.randomUUID() + ".png";
           File saved = new File(file.getParentFile(), name);
           if (!Imgcodecs.imwrite(saved.getPath(), enhance(part, local))) throw new IOException(
             "Не удалось сохранить скан"

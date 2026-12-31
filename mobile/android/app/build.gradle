@@ -67,8 +67,14 @@ dependencies {
 }
 tasks.named('preBuild') {
     doFirst {
-        ['orientation.onnx', 'index.android.bundle'].each { name ->
+        ['orientation.onnx', 'page.onnx', 'index.android.bundle'].each { name ->
             if (!file("build/generated/assets/$name").isFile()) throw new GradleException("Run make android-assets first")
+        }
+        def lockedPage = new groovy.json.JsonSlurper().parse(rootProject.file('../models.lock.json')).page
+        def page = file('build/generated/assets/page.onnx')
+        def digest = java.security.MessageDigest.getInstance('SHA-256').digest(page.bytes).encodeHex().toString()
+        if (page.length() != lockedPage.size || digest != lockedPage.sha256) {
+            throw new GradleException('Invalid page.onnx; run make models-page android-assets')
         }
     }
 }

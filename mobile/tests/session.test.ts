@@ -182,6 +182,22 @@ test('camera receipt does not wait for the inbox or retry a committed spread', a
   assert.equal(view(db.doc).ids.length, 4);
 });
 
+test('explicitly retaining a camera photo creates exactly one full frame without requesting text', async () => {
+  const db = new Mock(),
+    session = new Session(db, () => {});
+  await session.open();
+  const original = img(), image = img();
+  const saved = await session.capture(original, [image], true);
+  const a = view(saved);
+  const page = a.ids.map((id) => a.page(id)).find((p) => p.image === image);
+  assert.ok(page);
+  assert.equal(a.ids.length, 3);
+  assert.equal(a.frame(page.frame).original, original);
+  assert.equal(a.frame(page.frame).full, true);
+  assert.equal(a.frame(page.frame).active.length, 1);
+  assert.equal(db.calls, 0);
+});
+
 test('old tap cannot replace a newer failed attempt for the same scan', async () => {
   const db = new Mock(),
     session = new Session(db, () => {});

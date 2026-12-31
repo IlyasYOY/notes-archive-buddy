@@ -188,14 +188,18 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
       JSONArray keep = new JSONArray(names);
       Set<String> known = store.staged();
       for (int i = 0; i < keep.length(); i++) known.add(keep.getString(i));
-      File[] files = store.media.listFiles();
-      if (files != null) for (File f : files)
-        if (
-          !known.contains(f.getName()) &&
-          f.getName().matches("([a-f0-9-]{36}[.](jpg|png|heic)|import.*[.]tmp)")
-        ) f.delete();
+      pruneMedia(store.media, known);
       return true;
     });
+  }
+
+  static void pruneMedia(File directory, Set<String> known) {
+    File[] files = directory.listFiles();
+    if (files != null) for (File f : files)
+      if (
+        !known.contains(f.getName()) &&
+        f.getName().matches("([a-f0-9-]{36}[.](jpg|png|heic|jpg[.]tmp)|import.*[.]tmp)")
+      ) f.delete();
   }
 
   @Override
@@ -332,6 +336,28 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
     run(mediaIo, p, Logbook.Event.CAPTURE, () ->
       new JSONArray(vision.prepare(store.file(name), false, expected)).toString()
     );
+  }
+
+  @ReactMethod
+  public void prepareSingleFull(String name, Promise p) {
+    run(mediaIo, p, Logbook.Event.CAPTURE, () -> {
+      if (!name.endsWith(".jpg")) throw new IOException("Неверное имя файла");
+      File original = store.file(name);
+      if (!original.isFile()) throw new IOException(
+        "Не удалось прочитать фото"
+      );
+      File target = store.file(name.substring(0, name.length() - 4) + ".png");
+      app.notesbuddy.singlepage.SinglePage.fullOriginal(original, target);
+      return new JSONArray(List.of(target.getName())).toString();
+    });
+  }
+
+  @ReactMethod
+  public void prepareSpread(String name, Promise p) {
+    run(mediaIo, p, Logbook.Event.CAPTURE, () -> {
+      if (!name.endsWith(".jpg")) throw new IOException("Неверное имя файла");
+      return new JSONArray(vision.prepareSpread(store.file(name))).toString();
+    });
   }
 
   @ReactMethod
