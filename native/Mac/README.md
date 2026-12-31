@@ -4,14 +4,14 @@ A local app for Macs with Apple silicon running macOS 15 or later. The app alone
 
 ## Running the app
 
-Run `make setup-mac-native` once from the project root. You need Command Line Tools with Swift 6.2 or later, Make and uv. Setup installs dependencies from `uv.lock` and verifies the orientation model. Missing files require a network connection. The project stays on Python 3.12. For packaging and window tests, uv sets up a separate Python 3.13 in `.build/native/python/`. This lets the build check the minimum macOS version of every bundled library independently of Homebrew's Python build.
+Run `make setup-mac-native` once from the project root. You need Command Line Tools with Swift 6.2 or later, Make and uv. Setup installs dependencies from `uv.lock` and verifies the orientation model and the pinned DocAligner 1.1.1 page-boundary model. Missing files require a network connection. The project stays on Python 3.12. For packaging and window tests, uv sets up a separate Python 3.13 in `.build/native/python/`. This lets the build check the minimum macOS version of every bundled library independently of Homebrew's Python build.
 
 ```sh
 make mac-native
 open "output/macos/Notes Archive Buddy.app"
 ```
 
-You can also double-click the same file in Finder. The bundle includes all dependencies, including Python, the Vision adapter and the orientation model. The local ad hoc signature is for debugging on this Mac. Quit the running copy with `⌘Q` before rebuilding. `make mac-native` checks the new bundle before replacing the previous one.
+You can also double-click the same file in Finder. The bundle includes all dependencies, including Python, the Vision adapter, the orientation model and the DocAligner page-boundary model. The local ad hoc signature is for debugging on this Mac. Quit the running copy with `⌘Q` before rebuilding. `make mac-native` checks the new bundle before replacing the previous one.
 
 If the previous build is running, use `make MAC_VERSIONED=1 mac-native` to build into a separate `output/macos/0.3.2/` directory. Quit the old copy with `⌘Q` before launching the new one. Only one instance can use an archive at a time.
 
@@ -65,9 +65,11 @@ To roll back, quit the app, back up the new library, uninstall only the new Cask
 
 **Scan** activates the camera. macOS asks for permission on first use. Choose a source if several cameras are available. The app records no audio.
 
-Show the entire page or spread. An arrow points to a missing edge, a sun asks for more light and a half-filled circle asks for more contrast between the paper and background. When a pause icon appears at the top left, hold the notebook still. The bar along the bottom tracks how long the page stays in view. If an edge briefly disappears, the bar pauses and the outline turns amber. Changing pages resets the timer.
+The camera captures one page at a time. Center one leaf and show all four edges. A physically rotated portrait page can be captured when the content orientation independently corroborates it. An ambiguous landscape sheet or rotated spread with no reliable orientation evidence goes to the explicit crop editor rather than guessing. The local DocAligner model finds the boundary; quality, geometry, a persistent interior fold and independent edge evidence reject clipped, blurry or two-page candidates. Low-contrast localization can use CLAHE, bounded context crops or Hough line candidates, but validation and the final crop use original pixels only. The camera needs a sufficiently large, sharp page in its actual video stream. The local orientation model helps distinguish a rotated page from a spread and orient the confirmed still; no experimental curvature correction is applied.
 
-The app saves the sharpest frame in a confirmed sequence. It splits a spread only when the fold is visible. An hourglass indicates processing. Wait for a green checkmark before turning the page. After saving, the app waits 1.5 seconds before starting the next countdown. A double arrow means the page was already captured.
+When **Auto Capture** is on, the preview must remain steady and a strictly newer frame must corroborate the same page's geometry and ink before saving. The progress bar, green outline and hourglass indicate holding, confirming and processing. The independently localized full JPEG is preserved and warped to a single scan. Wait for the green checkmark before turning the page. The next automatic capture is delayed 1.5 seconds; a double arrow means the page was already captured. No camera setting switches to spread capture.
+
+Turn Auto Capture off for manual scanning. Click **Capture Page** even without a detected outline. The next fresh frame is held for review, with Scan and Original tabs. Save to commit the scan, Retry to discard it, or Adjust Manually to open the original in the existing crop editor. If no reliable boundary is found, the original remains available for adjustment, not automatic archival. Manual camera adjustment can crop one leaf or keep the entire original as one item; it never automatically splits a spread. Existing spread archives and deliberate legacy file import remain supported. No recognition request or API key is used by capture.
 
 Click the cross at the top right or press `Esc` to stop capture. Hiding or minimizing the window or losing the camera also stops the source. The app waits for any write in progress and updates the Stack.
 
@@ -101,7 +103,7 @@ make test-mac-native
 
 | Command | Coverage |
 |---|---|
-| `make test-mac-window` | SwiftUI, mouse and keyboard, a source with five synthetic spreads, stopping during a write, rotation, window layout comparisons, mock API and Keychain |
+| `make test-mac-window` | SwiftUI, mouse and keyboard, legacy import and viewing of five synthetic spreads, a one-page fixture camera and stopping during a write, rotation, window layout comparisons, mock API and Keychain |
 | `make test-mac-bundle` | Bundled engine, temporary home directory, JPEG, PNG, HEIC, rebuilding and reading a fictional legacy archive |
 | `make test-mac-launch` | Launching the built app via Launch Services with a temporary archive, Dock presence and termination of both processes |
 

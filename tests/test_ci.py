@@ -44,6 +44,19 @@ def test_allow_only_known_non_inputs(monkeypatch, diff, expected):
     [
         (b"native/Mac/Camera.swift\0docs/STATUS.md\0", "skip"),
         (b"native/Mac/Makefile\0scripts/mac_engine.py\0", "skip"),
+        (
+            b"native/Mac/page-model.lock.json\0margin/mac_single.py\0margin/mac_models.py\0"
+            b"margin/capture.py\0margin/mac_scan.py\0margin/mac_edges.py\0tests/test_mac_single.py\0",
+            "skip",
+        ),
+        (
+            b"margin/mac_single.py\0margin/capture.py\0THIRD_PARTY_NOTICES.md\0scripts/ci.py\0",
+            "test",
+        ),
+        (b"margin/mac_single.py\0margin/files.py\0", "release"),
+        (b"margin/mac_models.py\0models.lock.json\0", "release"),
+        (b"margin/capture.py\0mobile/src/App.tsx\0", "release"),
+        (b"margin/mac_single.py\0margin/vision.py\0", "release"),
         (b".github/workflows/macos.yml\0Casks/notes-archive-buddy.rb\0", "skip"),
         (b"mobile/README.md\0docs/STATUS.md\0", "skip"),
         (b"native/Vision.swift\0mobile/src/App.tsx\0", "release"),

@@ -30,6 +30,15 @@ MAC_ONLY = {
     b"scripts/mac-native.sh",
     b"scripts/mac-sign.sh",
     b"scripts/mac-verify.sh",
+    # The Python capture session is used by the native Mac/legacy local
+    # engine. Android builds/fixtures import files, vision and fixtures,
+    # not capture or the Mac-specific scanner/model modules.
+    b"margin/capture.py",
+    b"margin/mac_single.py",
+    b"margin/mac_scan.py",
+    b"margin/mac_edges.py",
+    b"margin/mac_models.py",
+    b"tests/test_mac_single.py",
     b"scripts/mac_engine.py",
     b"scripts/mac_notices.py",
     b"scripts/mac_test.py",
@@ -88,7 +97,11 @@ def documentation(path):
 
 
 def android_release_input(path):
-    # Keep automatic publication narrower than verification. CI edits alone never ship.
+    # Keep automatic publication narrower than verification. A shared
+    # notice/CI change can require both builds alongside Mac-specific
+    # processing, but must not publish an Android artifact by itself.
+    if path in MAC_ONLY:
+        return False
     return (
         path.startswith((b"mobile/", b"margin/"))
         or re.fullmatch(rb"scripts/android_[^/]*\.py", path)

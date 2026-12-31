@@ -204,16 +204,11 @@
 "Неполный ответ сохранён. Проверь текст листа перед повтором." = "Partial response saved. Check the page text before retrying.";
 "Распознавание завершено" = "Recognition complete";
 "Покажи лист целиком" = "Show the whole page";
-"Покажи левый край" = "Show the left edge";
-"Покажи правый край" = "Show the right edge";
-"Покажи верхний край" = "Show the top edge";
-"Покажи нижний край" = "Show the bottom edge";
 "Добавь света" = "Add more light";
 "Положи лист на контрастный фон" = "Use a contrasting background";
 "Убери то, что закрывает лист" = "Uncover the page";
 "Дождись резкости" = "Wait for focus";
 "Удерживай тетрадь неподвижно" = "Hold the notebook still";
-"Уточняю границы" = "Refining edges";
 "Обрабатываю снимок" = "Processing photo";
 "Сохранено. Можно перелистывать" = "Saved. Turn the page";
 "Уже снято. Перелистни страницу" = "Already scanned. Turn the page";
@@ -400,3 +395,11 @@
 "Высокий" = "High";
 "Очень высокий" = "Extra high";
 "Максимальный" = "Maximum";
+
+"Автосъёмка" = "Auto Capture";
+"Снять страницу" = "Capture Page";
+"Проверь снимок" = "Review Capture";
+"Разметить вручную" = "Adjust Manually";
+"Не удалось подтвердить один лист" = "Single Page Not Verified";
+"Страница найдена. Проверяю кадр" = "Page Found. Checking Frame";
+"Разметь один лист или оставь исходное фото целиком." = "Select one page or keep the entire original photo.";

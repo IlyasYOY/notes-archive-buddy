@@ -14,7 +14,6 @@ import cv2 as cv
 import numpy as np
 
 from .files import VAR, atomic_write, dump, private_dir
-from .mac_edges import portions, seam
 from .orientation import upright
 from .vision import (
     Analysis,
@@ -190,12 +189,13 @@ class Session:
         }
         analysis = Analysis(quad, color, {}, metrics, None, "single")
         item = self._save(
-            Candidate(timestamp, frame, raw, analysis, automatic=True), verify_fold=True
+            Candidate(timestamp, frame, raw, analysis, automatic=True),
+            single_only=True,
         )
         self.checkpoint()
         return item
 
-    def _save(self, shot, replace=False, source_file=None, *, verify_fold=False):
+    def _save(self, shot, replace=False, source_file=None, *, single_only=False):
         frame, analysis = shot.frame, shot.analysis
         if not self._can_prepare(analysis):
             raise ValueError(HINTS[analysis.reason or "edges"])
@@ -246,15 +246,13 @@ class Session:
             atomic_write(folder / rawname, raw)
             color = analysis.color
             item["layoutVersion"] = 1
-            fold = None
             if shot.automatic:
                 color, turns = upright(color)
                 item["autoTurns"] = turns
                 if turns is None:
                     item["review"] = True
-                if verify_fold:
-                    fold = seam(color)
-                    item["mode"] = "spread" if fold else "single"
+                if single_only:
+                    item["mode"] = "single"
                 else:
                     item["mode"] = page_layout(color.shape[1], color.shape[0])
             corrected = archive_scan(color) if analysis.mode != "cover" else color
@@ -263,12 +261,11 @@ class Session:
                 item["corrected"] = "corrected.png"
             if analysis.mode != "cover":
                 offset = 0
-                parts = portions(color, fold) if verify_fold else split(color, item["mode"])
-                scans = portions(corrected, fold) if verify_fold else None
+                parts = split(color, item["mode"])
                 for side, image in parts.items():
                     atomic_write(folder / f"{side}.png", encode(image))
                     atomic_write(folder / f"{side}-light.png", encode(normalize(image)))
-                    scan = scans[side] if scans else corrected[:, offset : offset + image.shape[1]]
+                    scan = corrected[:, offset : offset + image.shape[1]]
                     offset += image.shape[1]
                     atomic_write(folder / f"{side}-scan.png", encode(scan))
                     atomic_write(folder / f"{side}-thumb.jpg", encode(fit(scan, 360), ".jpg", 85))

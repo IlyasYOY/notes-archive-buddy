@@ -234,29 +234,3 @@ def test_no_sensitive_detail_in_unexpected_failures():
     assert b"private detail" not in output.getvalue()
     output.seek(0)
     assert reply(output)["error"]
-
-
-def test_live_capture_requires_commit_and_verified_original(tmp_path, photo, monkeypatch):
-    from margin.mac_scan import Shot
-
-    with closing(MacEngine(tmp_path)) as engine:
-        engine.request("start", {})
-        for t in (0, 160, 320):
-            reading = engine.request("frame", {"timeMs": t}, photo)
-        assert reading["status"] == "processing" and not reading["pages"]
-        assert not engine.studio.current.items
-        # A mismatched full-size image must not consume a duplicate slot.
-        with monkeypatch.context() as scoped:
-            scoped.setattr(Shot, "verify", lambda self: None)
-            assert engine.request("commit-frame", {})["status"] == "edges"
-        with pytest.raises(Conflict):
-            engine.request("commit-frame", {})
-        for t in (480, 640, 800):
-            reading = engine.request("frame", {"timeMs": t}, photo)
-        assert reading["status"] == "processing"
-        result = engine.request("commit-frame", {})
-        assert result["status"] == "saved" and result["pages"] == 2
-        assert engine.request("frame", {"timeMs": 2500}, photo)["status"] == "duplicate"
-        assert engine.request("end", {})["captures"] == 1
-        with pytest.raises(Conflict):
-            engine.request("frame", {"timeMs": 2700}, photo)

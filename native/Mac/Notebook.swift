@@ -397,6 +397,14 @@ extension Notebook {
         }
     }
 
+    func reviewCameraPhoto(_ data: Data) {
+        guard canActivate else { return }
+        perform(tr("Готовим фото…")) { [self] in
+            let preview = try await processor.call("photo", ["orient": false, "singleOnly": true], data: data, as: PhotoPreview.self)
+            dialog = .photo(data, preview)
+        }
+    }
+
     func cancelPhoto(_ photo: PhotoPreview) {
         dialog = nil
         perform(tr("Закрываем фото…")) { [self] in
@@ -408,7 +416,7 @@ extension Notebook {
         guard canEdit else { return }
         perform(tr("Добавляем в стопку…")) { [self] in
             let result = try await processor.call(
-                "prepare", ["photo": photo.photo, "corners": corners, "mode": mode], as: ScanReport.self)
+                "prepare", ["photo": photo.photo, "corners": corners, "mode": photo.singleOnly == true ? "single" : mode], as: ScanReport.self)
             dialog = nil
             try await showCapture(result.key, openFirst: true)
         }
