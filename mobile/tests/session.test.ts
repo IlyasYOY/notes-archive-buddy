@@ -10,6 +10,7 @@ import {
   patch,
   view,
   history,
+  media,
   moveSheets,
 } from '../src/archive';
 import { Session, Bridge, idle, Job, requests, statusFor } from '../src/session';
@@ -87,6 +88,103 @@ class Mock implements Bridge {
     return false;
   }
 }
+type Recovery = { name: string; pages: string[]; full: boolean };
+class RecoveryMock extends Mock {
+  journal: (Recovery | { name: string; error: true })[] = [];
+  finished: string[] = [];
+  prunes = 0;
+  failReceipt = false;
+  override async prune() {
+    this.prunes++;
+  }
+  async recoverCaptures(knownJson: string) {
+    assert.deepEqual(JSON.parse(knownJson), media(this.doc));
+    return JSON.stringify(this.journal);
+  }
+  async finishRecoveredCapture(name: string) {
+    assert.ok(media(this.doc).includes(name));
+    if (this.failReceipt) throw Error('receipt interrupted');
+    this.finished.push(name);
+    this.journal = this.journal.filter((capture) => capture.name !== name);
+  }
+}
+const recovery = (full = false): Recovery => ({ name: randomUUID() + '.jpg', pages: [img()], full });
+
+test('startup recovers a durable capture once before pruning, including CAS collision', async () => {
+  const db = new RecoveryMock();
+  const captured = recovery();
+  const previous = view(db.doc).ids.slice();
+  db.journal = [captured];
+  db.collide = true;
+  await new Session(db, () => {}).open();
+  assert.equal(view(db.doc).ids.length, 3);
+  assert.ok(previous.every((id) => view(db.doc).ids.includes(id)));
+  assert.deepEqual(db.finished, [captured.name]);
+  assert.equal(db.prunes, 1);
+  assert.ok(media(db.doc).includes(captured.pages[0]));
+  assert.equal(db.calls, 0);
+  await new Session(db, () => {}).open();
+  assert.equal(view(db.doc).ids.length, 3);
+});
+
+test('startup interrupted after commit recognizes an existing source and finishes journal without duplicating', async () => {
+  const db = new RecoveryMock();
+  const captured = recovery(true);
+  db.journal = [captured];
+  db.failReceipt = true;
+  assert.equal(await new Session(db, () => {}).open(), true);
+  assert.equal(db.prunes, 0);
+  assert.equal(db.journal.length, 1);
+  assert.equal(view(db.doc).ids.length, 3);
+  db.failReceipt = false;
+  await new Session(db, () => {}).open();
+  assert.equal(view(db.doc).ids.length, 3);
+  const archive = view(db.doc),
+    page = archive.ids.find((id) => archive.page(id).image === captured.pages[0])!;
+  assert.equal(archive.frame(archive.page(page).frame).full, true);
+  assert.deepEqual(db.finished, [captured.name]);
+  assert.equal(db.prunes, 1);
+});
+
+test('failed recovery commit leaves the journal and skips destructive pruning until retry', async () => {
+  const db = new RecoveryMock();
+  const captured = recovery();
+  db.journal = [captured];
+  db.failCommit = true;
+  const session = new Session(db, () => {});
+  assert.equal(await session.open(), true);
+  assert.equal(db.prunes, 0);
+  assert.equal(db.finished.length, 0);
+  assert.deepEqual(db.journal, [captured]);
+  assert.equal(view(db.doc).ids.length, 2);
+  db.failCommit = false;
+  await session.open();
+  assert.equal(view(db.doc).ids.length, 3);
+  assert.equal(db.journal.length, 0);
+  assert.equal(db.prunes, 1);
+});
+
+test('damaged journal does not block archive startup or unrelated valid recovery', async () => {
+  const db = new RecoveryMock();
+  const valid = recovery();
+  const bad = { name: randomUUID() + '.jpg', error: true as const };
+  const before = view(db.doc).ids.slice();
+  db.journal = [bad, valid];
+  let rendered = 0;
+  const warning = await new Session(db, (doc) => {
+    rendered = view(doc).ids.length;
+  }).open();
+  assert.equal(warning, true);
+  assert.equal(rendered, 3);
+  assert.ok(before.every((id) => view(db.doc).ids.includes(id)));
+  assert.ok(media(db.doc).includes(valid.pages[0]));
+  assert.deepEqual(db.finished, [valid.name]);
+  assert.deepEqual(db.journal, [bad]);
+  assert.equal(db.prunes, 0);
+  assert.equal(await new Session(db, () => {}).open(), true);
+  assert.equal(view(db.doc).ids.length, 3);
+});
+
 test('CAS replays a command after a concurrent edit, subsequent operations see the latest document', async () => {
   const db = new Mock();
   const [id, other] = view(db.doc).ids;
@@ -186,7 +284,8 @@ test('explicitly retaining a camera photo creates exactly one full frame without
   const db = new Mock(),
     session = new Session(db, () => {});
   await session.open();
-  const original = img(), image = img();
+  const original = img(),
+    image = img();
   const saved = await session.capture(original, [image], true);
   const a = view(saved);
   const page = a.ids.map((id) => a.page(id)).find((p) => p.image === image);

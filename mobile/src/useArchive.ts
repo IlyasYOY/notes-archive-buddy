@@ -1,6 +1,13 @@
 import { t, errorMessage } from './language';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, AppState, DeviceEventEmitter, PermissionsAndroid, Platform } from 'react-native';
+import {
+  Alert,
+  AppState,
+  DeviceEventEmitter,
+  PermissionsAndroid,
+  Platform,
+  ToastAndroid,
+} from 'react-native';
 import { empty, retention, view } from './archive';
 import { idle, Session, statusFor } from './session';
 import { explanation } from './issues';
@@ -50,9 +57,14 @@ export function useArchive() {
   async function open() {
     problemChanged(false);
     try {
-      await session.open();
+      const recoveryWarning = await session.open();
       setKey(await native.hasKey());
       setReady(true);
+      if (recoveryWarning)
+        ToastAndroid.show(
+          t('Не удалось восстановить некоторые снимки. Повторим при следующем запуске.'),
+          ToastAndroid.LONG,
+        );
     } catch (e) {
       problemChanged(true);
       fail(e);

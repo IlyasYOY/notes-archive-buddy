@@ -1,7 +1,10 @@
 import { t } from './language';
 import { ComponentRef, useEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
+  Animated,
   AppState,
+  Easing,
   ActivityIndicator,
   BackHandler,
   DeviceEventEmitter,
@@ -21,6 +24,7 @@ import {
 } from 'react-native';
 import { Icon, IconButton, IconName } from './Icon';
 import { Btn, native, Picture, green, ink, muted, paper } from './ui';
+import { CaptureFeedback, flightGeometry, Rect, sameRect } from './captureFeedback';
 
 const Camera = requireNativeComponent<
   ViewProps & {
@@ -58,6 +62,7 @@ const hints = {
   CONFIRMING: ['focus', 'Проверяю неподвижность страницы', neutral],
   MANUAL_READY: ['bounds', 'Нажми, чтобы снять страницу', neutral],
   PROCESSING: ['waiting', 'Обрабатываю', neutral],
+  CAPTURED: ['check', 'Снято. Можно листать', green],
   SAVED: ['check', 'Готово. Можно листать дальше', green],
   DUPLICATE: ['next', 'Уже снято. Можно листать дальше', green],
   CAMERA_ERROR: ['error', 'Камера недоступна. Смени камеру', warning],
@@ -67,12 +72,13 @@ const hints = {
 } as const satisfies Record<string, readonly [IconName, string, string]>;
 type Stage = keyof typeof hints;
 type Destination = 'close' | 'quick' | 'importFile';
-type Review = { name: string; pages: string[]; full: boolean };
+type Review = { name: string; pages: string[]; full: boolean; earlyFeedback?: boolean };
 type Capture = {
   name: string;
   outline?: number[];
   pages?: string[];
   manual?: boolean;
+  earlyFeedback?: boolean;
 };
 type Props = {
   visible: boolean;
@@ -84,9 +90,110 @@ type Props = {
   importFile: () => void;
 };
 
+type Flight = { name: string; preview: Rect; thumbnail: Rect };
+
+// Keep the actual fsynced JPEG entirely separate from the durable archive
+// thumbnail. If its image cannot be decoded promptly, the pending badge still
+// tells the truth and there is no synthetic photo or late flash.
+function CaptureFlight({ flight, done }: { flight: Flight; done: () => void }) {
+  const [ratio, setRatio] = useState(0);
+  const progress = useRef(new Animated.Value(0)).current;
+  const callback = useRef(done);
+  callback.current = done;
+  const geometry = flightGeometry(flight.preview, flight.thumbnail, ratio);
+  useEffect(() => {
+    if (!geometry) {
+      const timeout = setTimeout(() => callback.current(), 550);
+      return () => clearTimeout(timeout);
+    }
+    const animation = Animated.sequence([
+      Animated.timing(progress, {
+        toValue: 0.17,
+        duration: 70,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+      Animated.timing(progress, {
+        toValue: 1,
+        duration: 350,
+        easing: Easing.inOut(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]);
+    animation.start(({ finished }) => {
+      if (finished) callback.current();
+    });
+    return () => animation.stop();
+  }, [ratio, progress]);
+  const rect = geometry ?? flight.preview;
+  const movement = [0, 0.17, 1];
+  const transform = geometry
+    ? [
+        {
+          translateX: progress.interpolate({
+            inputRange: movement,
+            outputRange: [0, 0, geometry.dx],
+          }),
+        },
+        {
+          translateY: progress.interpolate({
+            inputRange: movement,
+            outputRange: [0, 0, geometry.dy],
+          }),
+        },
+        {
+          scale: progress.interpolate({
+            inputRange: movement,
+            outputRange: [1, 1, geometry.scale],
+          }),
+        },
+      ]
+    : [];
+  return (
+    <Animated.View
+      pointerEvents="none"
+      importantForAccessibility="no-hide-descendants"
+      testID="scan-capture-flight"
+      style={{
+        position: 'absolute',
+        left: rect.x,
+        top: rect.y,
+        width: rect.width,
+        height: rect.height,
+        zIndex: 20,
+        elevation: 20,
+        overflow: 'hidden',
+        backgroundColor: '#050706',
+        transform,
+        opacity: geometry ? progress.interpolate({ inputRange: [0, 0.86, 1], outputRange: [1, 1, 0] }) : 0,
+      }}
+    >
+      <Picture name={flight.name} loaded={(value) => setRatio((old) => old || value)} />
+      {geometry && (
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              backgroundColor: 'white',
+              opacity: progress.interpolate({ inputRange: [0, 0.12, 0.2, 1], outputRange: [0.24, 0, 0, 0] }),
+            },
+          ]}
+        />
+      )}
+    </Animated.View>
+  );
+}
+
 export function Scan(props: Props) {
   const { visible, latest } = props;
   const [ready, setReady] = useState(false);
+  const [flight, setFlight] = useState<Flight | null>(null);
+  const [pendingSave, setPendingSave] = useState('');
+  const feedback = useRef(new CaptureFeedback()).current;
+  const viewport = useRef<Rect | null>(null);
+  const thumbnail = useRef<Rect | null>(null);
+  const reducedMotion = useRef(true);
+  const appActive = useRef(AppState.currentState == null || AppState.currentState === 'active');
   const [front, setFront] = useState(false);
   const [automatic, setAutomatic] = useState(true);
   const [review, showReview] = useState<Review | null>(null);
@@ -94,6 +201,7 @@ export function Scan(props: Props) {
   const [original, showOriginal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [spreadError, setSpreadError] = useState(false);
+  const [discardError, setDiscardError] = useState(false);
   const savingReview = useRef(false);
   const [torch, setTorch] = useState<Torch>({ state: 'HIDDEN', version: 0 });
   const camera = useRef<ComponentRef<typeof Camera>>(null);
@@ -111,7 +219,8 @@ export function Scan(props: Props) {
   const lit = torch.state === 'ON';
   const switching = torch.state === 'PENDING';
   const failed = torch.state === 'ERROR';
-  const locked = switching || stage === 'PROCESSING' || !!review;
+  const processing = stage === 'PROCESSING' || stage === 'CAPTURED';
+  const locked = switching || processing || !!review;
   const [icon, hintKey, color] = hints[stage];
   const label = t(hintKey);
   const permission = stage === 'PERMISSION';
@@ -125,22 +234,40 @@ export function Scan(props: Props) {
     }
     pending.current = next;
     transition(next);
+    setFlight(null);
   }
   function reset() {
     pending.current = '';
     transition('');
   }
   function selectReview(next: Review | null) {
-    if (reviewing.current?.name !== next?.name) setSpreadError(false);
+    if (reviewing.current?.name !== next?.name) {
+      setSpreadError(false);
+      setDiscardError(false);
+    }
     reviewing.current = next;
     showReview(next);
+    if (next) setFlight(null);
   }
-  function retry() {
+  async function retry() {
     const current = reviewing.current;
     if (!current || savingReview.current) return;
-    setReceipt('discard:' + current.name);
-    selectReview(null);
-    hint('SEARCH');
+    savingReview.current = true;
+    setSaving(true);
+    setDiscardError(false);
+    try {
+      // Acknowledge explicit discard only after its durable capture journal
+      // has been removed. An interrupted discard cannot resurrect the image.
+      await native.discardCapture(current.name);
+      setReceipt('discard:' + current.name);
+      selectReview(null);
+      hint('SEARCH');
+    } catch {
+      setDiscardError(true);
+    } finally {
+      savingReview.current = false;
+      setSaving(false);
+    }
   }
   async function prepareSpread() {
     const current = reviewing.current;
@@ -148,6 +275,7 @@ export function Scan(props: Props) {
     savingReview.current = true;
     setSaving(true);
     setSpreadError(false);
+    setDiscardError(false);
     try {
       const pages = JSON.parse(await native.prepareSpread(current.name));
       if (
@@ -175,6 +303,7 @@ export function Scan(props: Props) {
     savingReview.current = true;
     setSaving(true);
     setSpreadError(false);
+    setDiscardError(false);
     try {
       let prepared = current;
       if (!prepared.pages.length) {
@@ -189,7 +318,7 @@ export function Scan(props: Props) {
       justSaved(prepared.name);
       setReceipt('ok:' + prepared.name);
       selectReview(null);
-      Vibration.vibrate(65);
+      if (!prepared.earlyFeedback && owner.current.visible && appActive.current) Vibration.vibrate(65);
     } catch (error) {
       // Keep the staged source reviewable so a failed save can be retried.
       // The native camera is still waiting for a receipt for this exact filename.
@@ -200,9 +329,34 @@ export function Scan(props: Props) {
     }
   }
   useEffect(() => {
+    setFlight(null);
+  }, [visible, width, height]);
+  useEffect(() => {
+    let alive = true;
+    let changed = false;
+    const update = (value: boolean) => {
+      if (!alive) return;
+      reducedMotion.current = value;
+      if (value) setFlight(null);
+    };
+    const listener = AccessibilityInfo.addEventListener('reduceMotionChanged', (value) => {
+      changed = true;
+      update(value);
+    });
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((value) => {
+        if (!changed) update(value);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      listener.remove();
+    };
+  }, []);
+  useEffect(() => {
     if (!visible) return;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (reviewing.current) retry();
+      if (reviewing.current) void retry();
       else leave('close');
       return true;
     });
@@ -217,8 +371,11 @@ export function Scan(props: Props) {
       else hint('PERMISSION');
     });
     const state = AppState.addEventListener('change', (value) => {
-      if (value !== 'active') suspend(true);
-      else
+      appActive.current = value === 'active';
+      if (value !== 'active') {
+        setFlight(null);
+        suspend(true);
+      } else
         PermissionsAndroid.check(granted).then((ok) => {
           if (!live) return;
           if (!ok) hint('PERMISSION');
@@ -227,7 +384,11 @@ export function Scan(props: Props) {
         });
     });
     const updates = DeviceEventEmitter.addListener('buddyHint', (next: Stage) => {
-      if (next === 'SHOT_ERROR' || next === 'CAMERA_ERROR') reset();
+      if (next === 'SHOT_ERROR' || next === 'CAMERA_ERROR') {
+        reset();
+        setPendingSave('');
+        setFlight(null);
+      }
       hint(next);
     });
     const light = DeviceEventEmitter.addListener('buddyTorch', (value: Torch) => setTorch(value));
@@ -236,14 +397,33 @@ export function Scan(props: Props) {
       owner.current[next]();
       reset();
     });
+    const early = DeviceEventEmitter.addListener('buddyFrameCaptured', ({ name }: { name: string }) => {
+      if (!live || !feedback.early(name)) return;
+      setPendingSave(name);
+      // Haptic feedback is native, in the same callback that publishes this event.
+      if (
+        owner.current.visible &&
+        appActive.current &&
+        !pending.current &&
+        !reviewing.current &&
+        !reducedMotion.current &&
+        viewport.current &&
+        thumbnail.current
+      ) {
+        setFlight({ name, preview: viewport.current, thumbnail: thumbnail.current });
+      }
+    });
     const capture = DeviceEventEmitter.addListener(
       'buddyShot',
-      async ({ name, outline, pages: prepared, manual }: Capture) => {
+      async ({ name, outline, pages: prepared, manual, earlyFeedback }: Capture) => {
+        const alreadyConfirmed = feedback.result(name, earlyFeedback);
+        const clearPending = () => setPendingSave((old) => (old === name ? '' : old));
         if (prepared && (manual || !prepared.length)) {
           if (!live) return;
           reset();
+          clearPending();
           showOriginal(!prepared.length);
-          selectReview({ name, pages: prepared, full: false });
+          selectReview({ name, pages: prepared, full: false, earlyFeedback: alreadyConfirmed });
           return;
         }
         try {
@@ -254,15 +434,18 @@ export function Scan(props: Props) {
           if (!live) return;
           justSaved(name);
           setReceipt('ok:' + name);
-          Vibration.vibrate(65);
+          clearPending();
+          if (!alreadyConfirmed && owner.current.visible && appActive.current) Vibration.vibrate(65);
         } catch (error) {
           if (!live) return;
           reset();
+          clearPending();
+          setFlight(null);
           if (prepared) {
             // Retain the native-prepared scan and offer another save attempt.
             // Review pauses the camera and torch until a matching receipt.
             showOriginal(!prepared.length);
-            selectReview({ name, pages: prepared, full: false });
+            selectReview({ name, pages: prepared, full: false, earlyFeedback: alreadyConfirmed });
             hint('SAVE_ERROR');
           } else {
             setReceipt('error:' + name);
@@ -281,6 +464,7 @@ export function Scan(props: Props) {
       updates.remove();
       light.remove();
       paused.remove();
+      early.remove();
       capture.remove();
     };
   }, []);
@@ -297,6 +481,10 @@ export function Scan(props: Props) {
         pointerEvents={review ? 'none' : 'auto'}
         importantForAccessibility={review ? 'no-hide-descendants' : 'auto'}
         style={StyleSheet.absoluteFill}
+        onLayout={({ nativeEvent: { layout } }) => {
+          if (!sameRect(viewport.current, layout)) setFlight(null);
+          viewport.current = layout;
+        }}
       >
         {ready && (
           <Camera
@@ -428,7 +616,13 @@ export function Scan(props: Props) {
             />
           </View>
         )}
-        <View style={{ position: 'absolute', left: 12, bottom: 12 }}>
+        <View
+          style={{ position: 'absolute', left: 12, bottom: 12 }}
+          onLayout={({ nativeEvent: { layout } }) => {
+            if (!sameRect(thumbnail.current, layout)) setFlight(null);
+            thumbnail.current = layout;
+          }}
+        >
           <Pressable
             testID="scan-preview"
             accessibilityRole="button"
@@ -453,6 +647,28 @@ export function Scan(props: Props) {
               </View>
             ) : (
               <Icon name="stack" color="white" />
+            )}
+            {!review && (!!pendingSave || stage === 'CAPTURED') && (
+              <View
+                testID="scan-pending-save"
+                accessible
+                accessibilityLabel={t('Сохраняю скан')}
+                style={{
+                  position: 'absolute',
+                  right: -5,
+                  top: -5,
+                  width: 24,
+                  height: 24,
+                  borderRadius: 12,
+                  backgroundColor: neutral,
+                  borderColor: '#ffffff57',
+                  borderWidth: 1,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <ActivityIndicator size="small" color="white" />
+              </View>
             )}
           </Pressable>
         </View>
@@ -536,13 +752,20 @@ export function Scan(props: Props) {
             id="scan-switch"
             label={t('Сменить камеру')}
             light
-            disabled={!ready || stage === 'PROCESSING' || !!destination}
+            disabled={!ready || processing || !!destination}
             on={() => {
               hint('START');
               setFront(!front);
             }}
           />
         </View>
+        {visible && !inactive && !destination && !review && flight && (
+          <CaptureFlight
+            key={flight.name}
+            flight={flight}
+            done={() => setFlight((old) => (old?.name === flight.name ? null : old))}
+          />
+        )}
       </View>
       {review && (
         <View
@@ -603,26 +826,42 @@ export function Scan(props: Props) {
             accessibilityLiveRegion="polite"
             style={{
               textAlign: 'center',
-              color: stage === 'SAVE_ERROR' || spreadError ? warning : muted,
+              color:
+                stage === 'SAVE_ERROR' ||
+                spreadError ||
+                discardError ||
+                (review.earlyFeedback && !review.pages.length)
+                  ? warning
+                  : muted,
               fontSize: 14,
             }}
           >
-            {stage === 'SAVE_ERROR'
-              ? t('Не удалось сохранить снимок')
-              : spreadError
-                ? t('Не удалось определить разворот. Повтори попытку или сохрани оригинал.')
-                : review.pages.length === 2
-                  ? t('Проверь границы обеих страниц перед сохранением.')
-                  : review.pages.length && !review.full
-                    ? t('Проверь границы страницы перед сохранением.')
-                    : t('Границы страницы не определены. Можно переснять или сохранить фото целиком.')}
+            {discardError
+              ? t('Не удалось отменить снимок. Повтори попытку.')
+              : stage === 'SAVE_ERROR'
+                ? t('Не удалось сохранить снимок')
+                : spreadError
+                  ? t('Не удалось определить разворот. Повтори попытку или сохрани оригинал.')
+                  : review.pages.length === 2
+                    ? t('Проверь границы обеих страниц перед сохранением.')
+                    : review.pages.length && !review.full
+                      ? t('Проверь границы страницы перед сохранением.')
+                      : review.earlyFeedback && !review.pages.length
+                        ? t('Не удалось подготовить скан. Можно переснять или сохранить оригинал.')
+                        : t('Границы страницы не определены. Можно переснять или сохранить фото целиком.')}
           </Text>
           {saving && <ActivityIndicator color={green} />}
           {!review.pages.length && !saving && (
             <Btn testID="scan-review-spread" label={t('Разворот')} wide on={() => void prepareSpread()} />
           )}
           <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Btn testID="scan-review-retry" label={t('Повторить')} wide on={retry} disabled={saving} />
+            <Btn
+              testID="scan-review-retry"
+              label={t('Повторить')}
+              wide
+              on={() => void retry()}
+              disabled={saving}
+            />
             <Btn
               testID="scan-review-save"
               label={review.pages.length && !review.full ? t('Сохранить') : t('Сохранить оригинал')}

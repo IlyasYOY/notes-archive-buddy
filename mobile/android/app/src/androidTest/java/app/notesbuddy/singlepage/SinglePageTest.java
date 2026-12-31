@@ -50,10 +50,46 @@ public class SinglePageTest {
     try (SinglePage detector = new SinglePage(context)) {
       assertTrue(Imgcodecs.imwrite(original.getPath(), input));
       byte[] before = hash(original);
-      SinglePage.Prepared result = detector.prepare(original, scan, null, null);
+      scan.delete();
+      var accepted = new java.util.concurrent.atomic.AtomicInteger();
+      var recovery = new java.util.concurrent.atomic.AtomicReference<
+        SinglePage.RecoveryPlan
+      >();
+      SinglePage.Prepared result = detector.prepare(
+        original,
+        scan,
+        null,
+        null,
+        plan -> {
+          recovery.set(plan);
+          assertTrue(
+            "original already exists before feedback",
+            original.length() > 0
+          );
+          assertFalse("feedback precedes PNG encoding", scan.exists());
+          accepted.incrementAndGet();
+        }
+      );
+      assertEquals(1, accepted.get());
       assertTrue(result.accepted());
       assertEquals(scan.getName(), result.name());
       assertArrayEquals(before, hash(original));
+      File restored = File.createTempFile(
+        "restored-crop",
+        ".png",
+        context.getCacheDir()
+      );
+      try {
+        SinglePage.recreateCrop(original, restored, recovery.get());
+        assertArrayEquals(
+          "exact deterministic crop after restart",
+          hash(scan),
+          hash(restored)
+        );
+        assertArrayEquals(before, hash(original));
+      } finally {
+        restored.delete();
+      }
       Mat cropped = Imgcodecs.imread(scan.getPath());
       try {
         assertFalse(cropped.empty());
@@ -77,7 +113,14 @@ public class SinglePageTest {
       try {
         assertTrue(Imgcodecs.imwrite(original.getPath(), blank));
         byte[] blankHash = hash(original);
-        assertFalse(detector.prepare(original, scan, null, null).accepted());
+        assertFalse(
+          detector
+            .prepare(original, scan, null, null, ignored ->
+              accepted.incrementAndGet()
+            )
+            .accepted()
+        );
+        assertEquals("invalid still produces no feedback", 1, accepted.get());
         assertFalse("no fake scan", scan.exists());
         assertArrayEquals(blankHash, hash(original));
       } finally {
@@ -90,9 +133,15 @@ public class SinglePageTest {
       fallback.delete();
     }
   }
-  @Test public void largeUncroppedFrameFitsSyncAndKeepsOriginal() throws Exception {
+
+  @Test
+  public void largeUncroppedFrameFitsSyncAndKeepsOriginal() throws Exception {
     var ctx = InstrumentationRegistry.getInstrumentation().getTargetContext();
-    File original = File.createTempFile("large-original", ".jpg", ctx.getCacheDir());
+    File original = File.createTempFile(
+      "large-original",
+      ".jpg",
+      ctx.getCacheDir()
+    );
     File scan = File.createTempFile("large-scan", ".png", ctx.getCacheDir());
     Mat noisy = new Mat(4200, 4000, CvType.CV_8UC3);
     try {
@@ -106,13 +155,19 @@ public class SinglePageTest {
       byte[] before = hash(original);
       SinglePage.fullOriginal(original, scan);
       assertArrayEquals(before, hash(original));
-      assertTrue(scan.length() > 0 && scan.length() <= MediaBounds.MAX_FILE_BYTES);
+      assertTrue(
+        scan.length() > 0 && scan.length() <= MediaBounds.MAX_FILE_BYTES
+      );
       Mat reduced = Imgcodecs.imread(scan.getPath());
-      try { assertTrue(MediaBounds.within(reduced.cols(), reduced.rows())); }
-      finally { reduced.release(); }
+      try {
+        assertTrue(MediaBounds.within(reduced.cols(), reduced.rows()));
+      } finally {
+        reduced.release();
+      }
     } finally {
       noisy.release();
-      original.delete(); scan.delete();
+      original.delete();
+      scan.delete();
     }
   }
 }

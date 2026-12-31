@@ -889,6 +889,19 @@ public final class Engine implements AutoCloseable {
     Expectation expected,
     String file
   ) throws Exception {
+    return run(bgr, now, live, expected, file, null);
+  }
+
+  // This callback is after the final same-page/quality decision, not merely
+  // shutter arrival or preview stability. Encoding a verified scan can wait.
+  Result run(
+    Mat bgr,
+    long now,
+    boolean live,
+    Expectation expected,
+    String file,
+    java.util.function.Consumer<Result> accepted
+  ) throws Exception {
     if (live && now - prior > 700) reset(false);
     if (live) prior = now;
     Result r = null;
@@ -974,6 +987,7 @@ public final class Engine implements AutoCloseable {
         if (best != null && !ambiguous) r = best;
       }
       if (r.ok && !live && file != null) {
+        if (accepted != null) accepted.accept(r);
         int[] size = MediaBounds.fit(r.width, r.height);
         Mat out = warp(bgr, r.q, size[0], size[1], p);
         if (!Imgcodecs.imwrite(file, out)) throw new java.io.IOException("PNG");
