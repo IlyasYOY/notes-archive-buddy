@@ -47,7 +47,11 @@ export const labelFor = (page: Page, state: State) =>
   [t('Лист'), numberOf(page)].filter(Boolean).join(' ') +
   ', ' +
   t(statusName[state]) +
-  (automaticNumber(page) ? t(', номер определён автоматически') : '');
+  (automaticNumber(page)
+    ? t(', номер определён автоматически')
+    : numberOf(page)
+      ? t(', номер указан вручную')
+      : '');
 type Detail = { identity: string; action: Action; target?: string };
 const Surface = requireNativeComponent<
   ViewProps & {
@@ -197,14 +201,28 @@ function IssueTarget({ id, state, on, inset }: { id: string; state: State; on: (
     />
   );
 }
-function Details({ page, state, cover }: { page: Page; state: State; cover: boolean }) {
+function Details({
+  page,
+  state,
+  cover,
+  numberTestID,
+}: {
+  page: Page;
+  state: State;
+  cover: boolean;
+  numberTestID?: string;
+}) {
   const n = numberOf(page);
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       {!cover && !!n && (
-        <Text style={s.number}>
+        <Text
+          testID={numberTestID}
+          accessible={false}
+          importantForAccessibility="no"
+          style={[s.number, automaticNumber(page) && { color: '#666666' }]}
+        >
           {n}
-          {automaticNumber(page) ? t(' · авто') : ''}
         </Text>
       )}
       <Badge state={state} />
@@ -222,7 +240,7 @@ export function ViewerDetails({
 }: Item & { cover: boolean; explain: () => void }) {
   return (
     <>
-      <Details page={page} state={state} cover={cover} />
+      <Details page={page} state={state} cover={cover} numberTestID="viewer-number-badge" />
       <IssueTarget id={id} state={state} on={explain} />
     </>
   );

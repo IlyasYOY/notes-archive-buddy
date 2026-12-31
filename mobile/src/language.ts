@@ -79,7 +79,7 @@ const english = {
   Лист: 'Page',
   ', номер определён автоматически': ', automatic page number',
   '. Показать причину': '. Show details',
-  ' · авто': ' · auto',
+  ', номер указан вручную': ', manually entered page number',
   'Открыть лист': 'Open page',
   'Выбрать лист': 'Select page',
   'Предыдущий лист': 'Previous page',

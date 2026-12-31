@@ -74,6 +74,8 @@ GROUPS = (
     "PageNumberTest#batch",
     "PageNumberTest#blank",
     "PageNumberTest#existingNumber",
+    "PageNumberTest#badgeRussian",
+    "PageNumberTest#badgeEnglish",
     "PageNumberTest#clearedBeforeOcr",
     "PageNumberTest#manualDuringOcr",
     "PageNumberTest#offlineAndUnknown",
