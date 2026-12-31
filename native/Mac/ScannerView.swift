@@ -108,16 +108,19 @@ struct ScannerView: View {
 
     private var controls: some View {
         HStack(spacing: 12) {
-                Toggle(tr("Автосъёмка"), isOn: Binding(get: { scanner.automatic }, set: scanner.setAutomatic))
-                    .toggleStyle(.switch)
-                Button {
-                    scanner.captureManual()
-                } label: {
-                    Label(tr("Снять страницу"), systemImage: "camera")
-                }.buttonStyle(.borderedProminent).controlSize(.large)
-                #if NAB_TESTS
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { NativeTests.captureButton = $0 }
-                #endif
+            Toggle(tr("Автосъёмка"), isOn: Binding(
+                get: { scanner.automatic },
+                set: { scanner.setAutomatic($0) }
+            ))
+            .toggleStyle(.switch)
+            Button {
+                scanner.captureManual()
+            } label: {
+                Label(tr("Снять страницу"), systemImage: "camera")
+            }.buttonStyle(.borderedProminent).controlSize(.large)
+            #if NAB_TESTS
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { NativeTests.captureButton = $0 }
+            #endif
         }
         .disabled(scanner.committing || scanner.manualArmed)
         .padding(12).frame(maxWidth: .infinity).background(badgeColor)
