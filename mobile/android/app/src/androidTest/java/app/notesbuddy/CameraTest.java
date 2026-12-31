@@ -671,6 +671,29 @@ public class CameraTest extends Sandbox {
     assertTrue(calls.isEmpty());
   }
 
+  @Test
+  public void landscapeCapture() throws Exception {
+    open(true);
+    phone.setOrientationLeft();
+    waitUntil(
+      "landscape viewport",
+      () -> phone.getDisplayWidth() > phone.getDisplayHeight(),
+      7000
+    );
+    tap("nav-scan");
+    scans(1);
+    hint("DUPLICATE");
+    photo("landscape-auto");
+    tap("scan-auto");
+    tap("scan-shutter");
+    find("scan-review-page");
+    photo("landscape-manual");
+    assertEquals(1, count("SELECT count(*) FROM targets"));
+    tap("scan-review-save");
+    scans(2);
+    assertTrue(calls.isEmpty());
+  }
+
   /** Run separately with camera-spread.jpg as the virtual camera input. */
   @Test
   public void manualSpread() throws Exception {

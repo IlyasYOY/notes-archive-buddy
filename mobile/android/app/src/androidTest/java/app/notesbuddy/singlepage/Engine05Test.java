@@ -150,6 +150,18 @@ public class Engine05Test {
       );
       trace("cropped spread", falseCandidate);
       assertFalse(falseCandidate.ok);
+      Mat rotated = p.newMat();
+      Core.rotate(sp, rotated, Core.ROTATE_90_CLOCKWISE);
+      Point[] rotatedWide = {
+        new Point(sp.rows() - 1150, 140),
+        new Point(sp.rows() - 230, 140),
+        new Point(sp.rows() - 230, 970),
+        new Point(sp.rows() - 1150, 970),
+      };
+      assertFalse(
+        "rotated partial neighboring leaf",
+        engine.assess(rotated, rotatedWide, false, null, p).ok
+      );
       Engine.Result empty = engine.run(blank, 0, false, null, null);
       trace("blank", empty);
       assertFalse(empty.ok);

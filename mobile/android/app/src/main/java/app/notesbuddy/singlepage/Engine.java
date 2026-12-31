@@ -519,7 +519,12 @@ public final class Engine implements AutoCloseable {
       d = length(q[3], q[0]);
     r.width = (int) Math.round(Math.max(a, c));
     r.height = (int) Math.round(Math.max(b, d));
-    r.ratio = (a + c) / (b + d);
+    double rawRatio = (a + c) / (b + d);
+    boolean turned = rawRatio > 1.04;
+    // Keep sensor/overlay corners in image order. Only the leaf content
+    // checks use a canonical portrait view, independent of handset rotation.
+    r.ratio = turned ? 1 / rawRatio : rawRatio;
+    Point[] contentQuad = turned ? new Point[] { q[1], q[2], q[3], q[0] } : q;
     MatOfPoint cp = p.add(new MatOfPoint(q));
     r.area = contourArea(cp) / (w * (double) h);
     // Keep every prior single-page / aspect / convexity / content guard.
@@ -558,8 +563,8 @@ public final class Engine implements AutoCloseable {
     }
     // Near-square quads are allowed, but must have four physical edges.
     // In particular, a crop ending inside a neighboring page must not pass.
-    if (r.ratio >= .79 || (!live && expected == null)) {
-      boolean wide = r.ratio >= .79;
+    if (turned || r.ratio >= .79 || (!live && expected == null)) {
+      boolean wide = turned || r.ratio >= .79;
       if (wide && r.margin < .022) {
         r.why = "Проверьте границы одной страницы";
         return r;
@@ -571,12 +576,29 @@ public final class Engine implements AutoCloseable {
         return r;
       }
     }
-    Mat mini = warp(bgr, q, 320, 420, p),
+    Mat mini = warp(bgr, contentQuad, 320, 420, p),
       g = p.newMat(),
       sm = p.newMat(),
       hp = p.newMat();
     cvtColor(mini, g, COLOR_BGR2GRAY);
-    if (fold(g, p) || (r.ratio >= .79 && Boundary.ruleGap(g, p))) {
+    boolean seam =
+      fold(g, p) || ((turned || r.ratio >= .79) && Boundary.ruleGap(g, p));
+    Mat originalAxes = g;
+    if (turned) {
+      // A complete upright spread can resemble a sideways single leaf.
+      // Check both axes for a physical dark gutter. A repeated-rule gap
+      // is meaningful ONLY along the established writing direction:
+      // its orthogonal axis mistakes ordinary word spacing for a seam.
+      originalAxes = p.newMat();
+      cvtColor(warp(bgr, q, 320, 420, p), originalAxes, COLOR_BGR2GRAY);
+      seam = seam || fold(originalAxes, p);
+    }
+    int inkAxis = Boundary.inkAxis(originalAxes, p);
+    // An independently sideways text orientation confirms a wide leaf.
+    // Conversely, sideways text on a tall image may be a rotated spread.
+    // Blank/inconclusive wide rectangles are reviewable originals only.
+    if ((turned && inkAxis != 2) || (!turned && inkAxis == 2)) seam = true;
+    if (seam) {
       r.why = "Проверьте сгиб и соседнюю страницу";
       return r;
     }

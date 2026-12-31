@@ -183,6 +183,56 @@ final class Boundary {
     }
   }
 
+  // Directional ink evidence independent of the outer page shape.
+  // The four-edge geometry alone cannot distinguish a sideways page
+  // from a seamless two-page spread. Abstain on blank/grid/weak evidence.
+  // 1 = horizontal rows, 2 = vertical rows (sideways writing), 0 = unknown.
+  static int inkAxis(Mat gray, Engine.Pool p) {
+    Mat small = p.newMat(),
+      ink = p.newMat(),
+      rows = p.newMat(),
+      cols = p.newMat();
+    resize(gray, small, new Size(224, 224), 0, 0, INTER_AREA);
+    Mat interior = p.add(small.submat(18, 206, 18, 206));
+    GaussianBlur(interior, ink, new Size(0, 0), 4);
+    Core.subtract(ink, interior, ink);
+    threshold(ink, ink, 22, 1, THRESH_BINARY);
+    Core.reduce(ink, rows, 1, Core.REDUCE_AVG, CvType.CV_32F);
+    Core.reduce(ink, cols, 0, Core.REDUCE_AVG, CvType.CV_32F);
+    double horizontal = projection(rows),
+      vertical = projection(cols);
+    if (horizontal > Math.max(.06, 1.65 * vertical)) return 1;
+    if (vertical > Math.max(.06, 1.65 * horizontal)) return 2;
+    return 0;
+  }
+
+  private static double projection(Mat values) {
+    float[] data = new float[(int) values.total()];
+    values.get(0, 0, data);
+    double sum = 0,
+      squares = 0;
+    int runs = 0,
+      first = -1,
+      last = -1,
+      gap = 4;
+    for (int i = 0; i < data.length; i++) {
+      float v = data[i];
+      sum += v;
+      squares += v * v;
+      if (v >= .045) {
+        if (gap >= 3) runs++;
+        if (first < 0) first = i;
+        last = i;
+        gap = 0;
+      } else gap++;
+    }
+    // Multiple separated bands, distributed over the page, not one crease
+    // or printed margin. A continuous grid often remains ambiguous.
+    if (runs < 4 || last - first < data.length * .28) return 0;
+    double mean = sum / data.length;
+    return Math.sqrt(Math.max(0, squares / data.length - mean * mean));
+  }
+
   static boolean ruleGap(Mat g, Engine.Pool p) {
     Mat s = p.newMat(),
       d = p.newMat();
@@ -367,6 +417,7 @@ final class Boundary {
             double ratio =
               (Engine.length(q[0], q[1]) + Engine.length(q[2], q[3])) /
               (Engine.length(q[1], q[2]) + Engine.length(q[3], q[0]));
+            if (ratio > 1.04) ratio = 1 / ratio;
             if (ratio < .42 || ratio > 1.04) continue;
             double covered =
               Math.min(1., l.length / Engine.length(q[0], q[3])) +

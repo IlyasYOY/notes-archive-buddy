@@ -111,6 +111,7 @@ GROUPS = (
     "CameraTest#torch",
     "CameraTest#manualReviewAndRetry",
     "CameraTest#manualAndAutoRace",
+    "CameraTest#landscapeCapture",
     "CameraTest#blockedWriteAndRetry",
     "CameraTest#quickSelectionAndRetake",
     "CameraTest#reviewWhileSending",

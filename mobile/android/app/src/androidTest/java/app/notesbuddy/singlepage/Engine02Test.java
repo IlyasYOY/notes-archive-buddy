@@ -373,4 +373,140 @@ public class Engine02Test {
       empty.release();
     }
   }
+
+  @Test
+  public void rotatedPageStillAndLiveKeepSingleLeafSafety() throws Exception {
+    Mat upright = originalFixture(false),
+      rotated = new Mat();
+    try (Engine engine = new Engine(weights)) {
+      for (int rotation : new int[] {
+        Core.ROTATE_90_CLOCKWISE,
+        Core.ROTATE_90_COUNTERCLOCKWISE,
+      }) {
+        Core.rotate(upright, rotated, rotation);
+        var still = engine.run(rotated, 0, false, null, null);
+        trace("rotated still " + rotation, still);
+        assertTrue(still.why, still.ok);
+        engine.reset(true);
+        Engine.Result live = null;
+        for (int i = 0; i < 4; i++) live = engine.run(
+          rotated,
+          1000 + i * 190,
+          true,
+          null,
+          null
+        );
+        assertTrue(live.why, live.fire);
+        Engine.Result same = engine.run(
+          rotated,
+          0,
+          false,
+          new Engine.Expectation(live.norm, live.identity, live.snapshot),
+          null
+        );
+        assertTrue("rotated still identity: " + same.why, same.ok);
+      }
+    } finally {
+      upright.release();
+      rotated.release();
+    }
+  }
+
+  @Test
+  public void bothAxesRejectFullSpreadWithGutter() throws Exception {
+    Mat left = originalFixture(false),
+      right = originalFixture(true),
+      spread = new Mat(),
+      rotated = new Mat();
+    Mat a = new Mat(left, new Rect(138, 122, 1190, 1734));
+    Mat b = new Mat(right, new Rect(138, 122, 1190, 1734));
+    Mat gutter = new Mat(1734, 32, CvType.CV_8UC3, new Scalar(115, 125, 130));
+    Mat pages = new Mat();
+    try (
+      Engine engine = new Engine(weights);
+      Engine.Pool pool = new Engine.Pool()
+    ) {
+      for (boolean seamless : new boolean[] { false, true }) {
+        if (seamless) gutter.setTo(new Scalar(227, 242, 249));
+        Core.hconcat(java.util.List.of(a, gutter, b), pages);
+        Core.copyMakeBorder(
+          pages,
+          spread,
+          180,
+          180,
+          180,
+          180,
+          Core.BORDER_CONSTANT,
+          new Scalar(48, 60, 59)
+        );
+        for (int rotation : new int[] {
+          -1,
+          Core.ROTATE_90_CLOCKWISE,
+          Core.ROTATE_180,
+          Core.ROTATE_90_COUNTERCLOCKWISE,
+        }) {
+          if (rotation < 0) spread.copyTo(rotated);
+          else Core.rotate(spread, rotated, rotation);
+          Point[] q = new Point[] {
+            new Point(180, 180),
+            new Point(rotated.cols() - 180, 180),
+            new Point(rotated.cols() - 180, rotated.rows() - 180),
+            new Point(180, rotated.rows() - 180),
+          };
+          Engine.Result candidate = engine.assess(
+            rotated,
+            q,
+            false,
+            null,
+            pool
+          );
+          trace("full spread guard " + seamless + " " + rotation, candidate);
+          assertFalse("never accept two pages as a single leaf", candidate.ok);
+          Engine.Result actual = engine.run(rotated, 0, false, null, null);
+          trace("full spread run " + rotation, actual);
+          // A clearly detected individual leaf is allowed; a full spread is not.
+          assertFalse(actual.ok && actual.area > .72);
+        }
+      }
+    } finally {
+      a.release();
+      b.release();
+      left.release();
+      right.release();
+      gutter.release();
+      pages.release();
+      spread.release();
+      rotated.release();
+    }
+  }
+
+  @Test
+  public void wideBlankRequiresManualConfirmation() throws Exception {
+    Mat blank = new Mat(1400, 1900, CvType.CV_8UC3, new Scalar(48, 60, 59));
+    rectangle(
+      blank,
+      new Point(180, 150),
+      new Point(1720, 1250),
+      new Scalar(227, 242, 249),
+      -1
+    );
+    try (
+      Engine engine = new Engine(weights);
+      Engine.Pool pool = new Engine.Pool()
+    ) {
+      Point[] q = {
+        new Point(180, 150),
+        new Point(1720, 150),
+        new Point(1720, 1250),
+        new Point(180, 1250),
+      };
+      Engine.Result r = engine.assess(blank, q, false, null, pool);
+      assertFalse(
+        "no independent axis evidence; keep original for review",
+        r.ok
+      );
+    } finally {
+      blank.release();
+    }
+  }
 }
