@@ -16,7 +16,8 @@ import {
 import { type Bounds, sheetInsets, windowIds } from './turn';
 import { automaticNumber, numberOf, Page } from './archive';
 import { Icon, IconButton, paths } from './Icon';
-import { Picture, green, ink, paper } from './ui';
+import { Picture, green, ink, paper, native, muted } from './ui';
+import { thumbnailCell, thumbnailGrid, ThumbnailRatios } from './thumbnail';
 
 export type State = 'blank' | 'waiting' | 'sending' | 'done' | 'partial' | 'error';
 export type Action =
@@ -501,14 +502,116 @@ export function Deck({
     </View>
   );
 }
+function useThumbnailRatio(name: string, headerRatios: ThumbnailRatios) {
+  const [result, set] = useState<{ name: string; ratio: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void headerRatios.request(name).then((ratio) => {
+      if (live) set({ name, ratio });
+    });
+    return () => {
+      live = false;
+    };
+  }, [name, headerRatios]);
+  return result?.name === name ? result.ratio : headerRatios.peek(name);
+}
 // The native transition matches the decoded scan, including rotation, to a
-// deck face. A recycled cell must never stand in for a different version.
-function Thumbnail({ page, state, id, chosen }: Item & { chosen: boolean }) {
+// deck face. The exact photo box is transparent, with no baked-in white card.
+// Metadata is known before Picture mounts, so image decode cannot reflow it.
+function Thumbnail({
+  page,
+  state,
+  id,
+  chosen,
+  ratio,
+  marks,
+}: Item & { chosen: boolean; ratio?: number; marks: boolean }) {
   const [ready, decoded] = useState(false);
   const key = faceKey(id, page);
   return (
-    <View nativeID={(ready ? 'face:' : 'loading:') + key} style={[s.shadow, { flex: 1, elevation: 2 }]}>
-      <Card page={page} state={state} chosen={chosen} loaded={() => decoded(true)} />
+    <View collapsable={false} nativeID={(ready && ratio ? 'face:' : 'loading:') + key} style={{ flex: 1 }}>
+      {ratio ? (
+        <Picture name={page.image} turns={page.turns} loaded={() => decoded(true)} />
+      ) : (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name="original" color={muted} />
+        </View>
+      )}
+      {chosen && (
+        <View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { borderWidth: 3, borderColor: green }]}
+        />
+      )}
+      {marks && chosen && (
+        <View pointerEvents="none" style={s.check}>
+          <Icon name="check" color="white" size={18} />
+        </View>
+      )}
+      {marks && <Details page={page} state={state} cover={false} />}
+    </View>
+  );
+}
+function ChoiceCell({
+  item,
+  headerRatios,
+  size,
+  row,
+  browsing,
+  page,
+  state,
+  chosen,
+  choose,
+  toggle,
+  explain,
+}: {
+  item: string;
+  headerRatios: ThumbnailRatios;
+  size: number;
+  row: number;
+  browsing: boolean;
+  page: Page;
+  state: State;
+  chosen: boolean;
+  choose: (id: string) => void;
+  toggle: (id: string) => void;
+  explain: (id: string) => void;
+}) {
+  const ratio = useThumbnailRatio(page.image, headerRatios);
+  const slot = { width: size - 12, height: row - 12 };
+  const { image, externalMarks, issue } = thumbnailCell(slot, ratio ?? 0, page.turns ?? 0);
+  return (
+    <View style={{ width: size, height: row, padding: 6 }}>
+      <View style={{ flex: 1 }}>
+        <Pressable
+          testID={'choice-' + item}
+          accessibilityLabel={labelFor(page, state)}
+          accessibilityRole={browsing ? 'button' : 'checkbox'}
+          accessibilityState={browsing ? undefined : { checked: chosen }}
+          onLongPress={() => (browsing ? choose(item) : toggle(item))}
+          onPress={() => toggle(item)}
+          style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <View style={image}>
+            <Thumbnail
+              key={faceKey(item, page)}
+              id={item}
+              page={page}
+              state={state}
+              chosen={chosen}
+              ratio={ratio}
+              marks={!externalMarks}
+            />
+          </View>
+          {externalMarks && <Details page={page} state={state} cover={false} />}
+          {externalMarks && chosen && (
+            <View pointerEvents="none" style={s.check}>
+              <Icon name="check" color="white" size={18} />
+            </View>
+          )}
+        </Pressable>
+        {!browsing && <IssueTarget id={item} state={state} on={() => explain(item)} inset={issue} />}
+      </View>
     </View>
   );
 }
@@ -526,14 +629,20 @@ type GridProps = Source & {
 };
 export function ChoiceGrid(props: GridProps) {
   const [size, resize] = useState<Bounds>({ width: 0, height: 0 });
+  // Reopen with fresh headers because a restore can replace same-name media.
+  // The reader survives scroll, resize and overview ↔ selection in this table.
+  const [headerRatios] = useState(
+    () => new ThumbnailRatios((names) => native.imageRatios(JSON.stringify(names))),
+  );
   return (
     <View style={{ flex: 1 }} onLayout={({ nativeEvent: { layout } }) => resize(layout)}>
-      {size.width > 64 && size.height > 0 && <PageRows {...props} {...size} />}
+      {thumbnailGrid(size) && <PageRows {...props} {...size} headerRatios={headerRatios} />}
     </View>
   );
 }
 
 function PageRows({
+  headerRatios,
   width,
   height,
   browsing,
@@ -548,10 +657,8 @@ function PageRows({
   close,
   all,
   children,
-}: GridProps & Bounds) {
-  const cols = width > height ? 4 : 2;
-  const size = (width - 32) / cols;
-  const row = Math.floor(size * 1.32);
+}: GridProps & Bounds & { headerRatios: ThumbnailRatios }) {
+  const { cols, size, row } = thumbnailGrid({ width, height })!;
   // Keep the first visible row anchored by page across a width change.
   // Switching from overview to selection keeps the same list instance.
   const visible = useRef(initial);
@@ -607,34 +714,21 @@ function PageRows({
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12 }}
         initialNumToRender={5}
         windowSize={5}
-        renderItem={({ item }) => {
-          const page = get(item),
-            state = status(item);
-          return (
-            <View style={{ width: size, height: row, padding: 6 }}>
-              <View style={{ flex: 1 }}>
-                <Pressable
-                  testID={'choice-' + item}
-                  accessibilityLabel={labelFor(page, state)}
-                  accessibilityRole={browsing ? 'button' : 'checkbox'}
-                  accessibilityState={browsing ? undefined : { checked: set.has(item) }}
-                  onLongPress={() => (browsing ? choose(item) : toggle(item))}
-                  onPress={() => toggle(item)}
-                  style={{ flex: 1 }}
-                >
-                  <Thumbnail
-                    key={faceKey(item, page)}
-                    id={item}
-                    page={page}
-                    state={state}
-                    chosen={set.has(item)}
-                  />
-                </Pressable>
-                {!browsing && <IssueTarget id={item} state={state} on={() => explain(item)} />}
-              </View>
-            </View>
-          );
-        }}
+        renderItem={({ item }) => (
+          <ChoiceCell
+            headerRatios={headerRatios}
+            item={item}
+            size={size}
+            row={row}
+            browsing={browsing}
+            page={get(item)}
+            state={status(item)}
+            chosen={set.has(item)}
+            choose={choose}
+            toggle={toggle}
+            explain={explain}
+          />
+        )}
       />
       <View
         nativeID="table-footer"

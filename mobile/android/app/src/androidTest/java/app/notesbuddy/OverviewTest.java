@@ -183,6 +183,315 @@ public class OverviewTest extends Sandbox {
     assertTrue(calls.isEmpty());
   }
 
+  private View findFace(View view, String id) {
+    Object tag = view.getTag(com.facebook.react.R.id.view_tag_native_id);
+    if (
+      tag instanceof String name && name.startsWith("face:" + id + ":")
+    ) return view;
+    if (view instanceof ViewGroup group) for (
+      int i = 0;
+      i < group.getChildCount();
+      i++
+    ) {
+      var match = findFace(group.getChildAt(i), id);
+      if (match != null) return match;
+    }
+    return null;
+  }
+
+  /** Identical mixed synthetic fixture for the before/after UI screenshots. */
+  @Test
+  public void naturalAspectOverview() throws Exception {
+    float[] expected = new float[8];
+    for (int i = 1; i <= 8; i++) {
+      String id = "p-" + i,
+        frame = "f-" + i;
+      String name = image("page" + (i - 1) + ".jpg");
+      images.add(name);
+      int turns = i % 4 == 2 || i % 4 == 3 ? 1 : 0;
+      var bounds = new android.graphics.BitmapFactory.Options();
+      bounds.inJustDecodeBounds = true;
+      android.graphics.BitmapFactory.decodeFile(
+        store.file(name).getPath(),
+        bounds
+      );
+      float ratio = (float) bounds.outWidth / bounds.outHeight;
+      expected[i - 1] = turns == 1 ? 1 / ratio : ratio;
+      edit(frame + ".active", new org.json.JSONArray().put(id));
+      edit(frame + ".original", image("spread.jpg"));
+      edit(frame + ".created", 1600000000000L - i);
+      edit(frame + ".full", false);
+      edit(id + ".frame", frame);
+      edit(id + ".image", name);
+      edit(id + ".book", "");
+      edit(id + ".trash", false);
+      edit(id + ".manual", Integer.toString(i));
+      edit(id + ".turns", turns);
+      edit(
+        id + ".answer",
+        i == 1 || i == 2
+          ? new org.json.JSONObject()
+            .put("text", "Synthetic notes")
+            .put("model", "synthetic")
+            .put("number", "")
+            .put("cover", false)
+            .put("partial", i == 2)
+          : null
+      );
+    }
+    for (int i = 0; i < edits.length(); i++) edits
+      .getJSONObject(i)
+      .put("legacy", true);
+    store.save(
+      new org.json.JSONObject()
+        .put("version", 3)
+        .put("edits", edits)
+        .put("removed", new org.json.JSONArray())
+        .toString(),
+      names
+    );
+    launch();
+    tap("card-stack");
+    long revision = store.revision();
+    overview();
+    animated();
+    find("choice-p-1");
+    find("choice-p-2");
+    SystemClock.sleep(600);
+    for (int i = 1; i <= 2; i++) {
+      final String id = "p-" + i;
+      final float ratio = expected[i - 1];
+      instr.runOnMainSync(() -> {
+        View face = findFace(root, id);
+        assertNotNull("decoded actual sheet " + id, face);
+        assertTrue(face.getWidth() > 0 && face.getHeight() > 0);
+        assertEquals(
+          "natural aspect for " + id,
+          ratio,
+          (float) face.getWidth() / face.getHeight(),
+          .035f
+        );
+        assertEquals("no opaque outer background", null, face.getBackground());
+      });
+    }
+    photo("natural-overview");
+    Rect before = find("choice-p-2").getVisibleBounds();
+    hold("choice-p-2");
+    assertTrue(find("choice-p-2").isChecked());
+    assertEquals(before, find("choice-p-2").getVisibleBounds());
+    photo("natural-selection");
+    tap("selection-close");
+    top(1);
+    overview();
+    tap("choice-p-2");
+    top(2);
+    unchanged(revision);
+  }
+
+  @Test
+  public void extremeAspectTouchTargets() throws Exception {
+    for (int i = 1; i <= 2; i++) {
+      String id = "p-" + i,
+        frame = "f-" + i;
+      String name = java.util.UUID.randomUUID() + ".png";
+      android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(
+        i == 1 ? 150 : 1200,
+        i == 1 ? 1200 : 150,
+        android.graphics.Bitmap.Config.ARGB_8888
+      );
+      var canvas = new android.graphics.Canvas(bitmap);
+      canvas.drawColor(0xffe2eee3);
+      var paint = new android.graphics.Paint();
+      paint.setColor(0xff116349);
+      for (int x = 5; x < bitmap.getWidth(); x += 18) canvas.drawRect(
+        x,
+        5,
+        x + 5,
+        bitmap.getHeight() - 5,
+        paint
+      );
+      try (var out = new java.io.FileOutputStream(store.file(name))) {
+        assertTrue(
+          bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+        );
+      }
+      bitmap.recycle();
+      names.put(name);
+      images.add(name);
+      edit(frame + ".active", new org.json.JSONArray().put(id));
+      edit(frame + ".original", image("spread.jpg"));
+      edit(frame + ".created", 1600000000000L - i);
+      edit(frame + ".full", false);
+      edit(id + ".frame", frame);
+      edit(id + ".image", name);
+      edit(id + ".book", "");
+      edit(id + ".trash", false);
+      edit(id + ".manual", Integer.toString(i));
+      edit(id + ".answer", null);
+    }
+    store.save(
+      new org.json.JSONObject()
+        .put("version", 1)
+        .put("edits", edits)
+        .toString(),
+      names
+    );
+    launch();
+    tap("card-stack");
+    long revision = store.revision();
+    overview();
+    SystemClock.sleep(600);
+    float density = context.getResources().getDisplayMetrics().density;
+    Rect tall = find("choice-p-1").getVisibleBounds(),
+      wide = find("choice-p-2").getVisibleBounds();
+    assertTrue(tall.width() >= 48 * density && tall.height() >= 48 * density);
+    assertTrue(wide.width() >= 48 * density && wide.height() >= 48 * density);
+    instr.runOnMainSync(() -> {
+      View a = findFace(root, "p-1"),
+        b = findFace(root, "p-2");
+      assertNotNull(a);
+      assertNotNull(b);
+      assertEquals(.125f, (float) a.getWidth() / a.getHeight(), .012f);
+      assertEquals(8f, (float) b.getWidth() / b.getHeight(), .17f);
+    });
+    hold("choice-p-1");
+    assertTrue(find("choice-p-1").isChecked());
+    assertEquals(tall, find("choice-p-1").getVisibleBounds());
+    tap("choice-p-2");
+    assertTrue(find("choice-p-2").isChecked());
+    tap("selection-close");
+    top(1);
+    unchanged(revision);
+  }
+
+  /** Open on a later square sheet, expand from cover-width to wide columns, and retain the sheet identity. */
+  @Test
+  public void mixedLowerRowResize() throws Exception {
+    for (int i = 1; i <= 16; i++) {
+      String id = "p-" + i,
+        frame = "f-" + i;
+      String file = image("page" + ((i - 1) % 12) + ".jpg");
+      String name = file;
+      if (i == 7) {
+        var source = android.graphics.BitmapFactory.decodeFile(
+          store.file(file).getPath()
+        );
+        int side = Math.min(source.getWidth(), source.getHeight());
+        var square = android.graphics.Bitmap.createBitmap(
+          source,
+          0,
+          0,
+          side,
+          side
+        );
+        name = java.util.UUID.randomUUID() + ".png";
+        try (var out = new java.io.FileOutputStream(store.file(name))) {
+          assertTrue(
+            square.compress(
+              android.graphics.Bitmap.CompressFormat.PNG,
+              100,
+              out
+            )
+          );
+        }
+        if (square != source) square.recycle();
+        source.recycle();
+        names.put(name);
+      }
+      images.add(name);
+      edit(frame + ".active", new org.json.JSONArray().put(id));
+      edit(frame + ".original", file);
+      edit(frame + ".created", 1600000000000L - i);
+      edit(frame + ".full", false);
+      edit(id + ".frame", frame);
+      edit(id + ".image", name);
+      edit(id + ".book", "");
+      edit(id + ".trash", false);
+      edit(id + ".manual", Integer.toString(i));
+      edit(id + ".turns", i % 2 == 0 ? 1 : 0);
+      edit(
+        id + ".answer",
+        i == 7 || i == 8
+          ? new org.json.JSONObject()
+            .put("text", "Synthetic notes")
+            .put("model", "synthetic")
+            .put("number", "")
+            .put("cover", false)
+            .put("partial", i == 7)
+          : null
+      );
+    }
+    for (int i = 0; i < edits.length(); i++) edits
+      .getJSONObject(i)
+      .put("legacy", true);
+    store.save(
+      new org.json.JSONObject()
+        .put("version", 3)
+        .put("edits", edits)
+        .put("removed", new org.json.JSONArray())
+        .toString(),
+      names
+    );
+    // The dedicated AVD run can provide actual wide dimensions. For the normal
+    // narrow test run use landscape, then simulate the cover by reducing layout width.
+    phone.setOrientationLeft();
+    launch();
+    tap("card-stack");
+    View content = root.findViewById(android.R.id.content);
+    int left = content.getPaddingLeft(),
+      right = content.getPaddingRight(),
+      top = content.getPaddingTop(),
+      bottom = content.getPaddingBottom();
+    float density = context.getResources().getDisplayMetrics().density;
+    int narrowed = Math.max(0, content.getWidth() - Math.round(360 * density));
+    assertTrue("test must have wide content", narrowed > 0);
+    try {
+      instr.runOnMainSync(() ->
+        content.setPadding(left, top, right + narrowed, bottom)
+      );
+      SystemClock.sleep(850);
+      long revision = store.revision();
+      for (int i = 2; i <= 7; i++) {
+        drag("deck-top", 0, .61f);
+        top(i);
+      }
+      overview();
+      animated();
+      find("choice-p-7");
+      SystemClock.sleep(450);
+      instr.runOnMainSync(() -> {
+        View square = findFace(root, "p-7");
+        assertNotNull(square);
+        assertEquals(1f, (float) square.getWidth() / square.getHeight(), .03f);
+      });
+      instr.runOnMainSync(() -> content.setPadding(left, top, right, bottom));
+      SystemClock.sleep(850);
+      find("choice-p-7");
+      find("choice-p-8");
+      instr.runOnMainSync(() -> {
+        View square = findFace(root, "p-7"),
+          rotated = findFace(root, "p-8");
+        assertNotNull(square);
+        assertNotNull(rotated);
+        assertEquals(1f, (float) square.getWidth() / square.getHeight(), .03f);
+        assertTrue((float) rotated.getWidth() / rotated.getHeight() > 1.20f);
+      });
+      tap("choice-p-7");
+      top(7);
+      animated();
+      overview();
+      hold("choice-p-7");
+      assertTrue(find("choice-p-7").isChecked());
+      find("issue-p-7");
+      tap("selection-close");
+      top(7);
+      unchanged(revision);
+    } finally {
+      instr.runOnMainSync(() -> content.setPadding(left, top, right, bottom));
+      phone.setOrientationNatural();
+    }
+  }
+
   @Test
   public void stack() throws Exception {
     archive(20, 0, false, true);
