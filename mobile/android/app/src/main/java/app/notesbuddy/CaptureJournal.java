@@ -240,6 +240,8 @@ final class CaptureJournal {
               .put("pages", new JSONArray(List.of(scan)))
               .put("full", full)
           );
+          known.add(name);
+          known.add(scan);
         } finally {
           temp.delete();
         }

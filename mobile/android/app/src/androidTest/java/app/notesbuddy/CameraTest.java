@@ -249,6 +249,80 @@ public class CameraTest extends Sandbox {
     photo("feedback-second");
   }
 
+  /** Dedicated non-looping interval of the synthetic A→B virtual camera video. */
+  @Test
+  public void turnWhileCapturePending() throws Exception {
+    Assume.assumeTrue(
+      "true".equals(
+        InstrumentationRegistry.getArguments().getString("turnVideo")
+      )
+    );
+    var names = new CopyOnWriteArrayList<String>();
+    var times = new CopyOnWriteArrayList<Long>();
+    var hashes = new CopyOnWriteArrayList<String>();
+    CountDownLatch accepted = new CountDownLatch(1),
+      release = new CountDownLatch(1);
+    var first = new java.util.concurrent.atomic.AtomicBoolean(true);
+    Scanner.testCaptureFeedback = name -> {
+      names.add(name);
+      times.add(SystemClock.elapsedRealtime());
+      try {
+        hashes.add(WifiProtocol.digest(store.file(name)));
+      } catch (Exception failure) {
+        throw new AssertionError(failure);
+      }
+      accepted.countDown();
+    };
+    Scanner.testBeforeCrop = () -> {
+      if (first.compareAndSet(true, false)) try {
+        if (
+          !release.await(18, TimeUnit.SECONDS)
+        ) throw new IllegalStateException("test capture gate");
+      } catch (InterruptedException e) {
+        throw new IllegalStateException(e);
+      }
+    };
+    open(true);
+    long opened = SystemClock.elapsedRealtime();
+    tap("nav-scan");
+    try {
+      assertTrue(accepted.await(12, TimeUnit.SECONDS));
+      log("First capture ms after camera entry: " + (times.get(0) - opened));
+      assertEquals(1, names.size());
+      assertEquals(0, count("SELECT count(*) FROM targets"));
+      assertTrue(CaptureJournal.has(context, names.get(0)));
+      // Synthetic stream changes to its second image without a camera switch;
+      // keep processing the first still paused while the live scene changes.
+      SystemClock.sleep(7000);
+      photo("turn-before-crop");
+      assertEquals(
+        hashes.get(0),
+        WifiProtocol.digest(store.file(names.get(0)))
+      );
+      assertEquals(0, count("SELECT count(*) FROM targets"));
+    } finally {
+      release.countDown();
+    }
+    scans(2);
+    hint("DUPLICATE");
+    assertEquals(2, names.size());
+    assertEquals(2, hashes.size());
+    assertNotEquals(hashes.get(0), hashes.get(1));
+    for (int i = 0; i < 2; i++) {
+      assertEquals(
+        hashes.get(i),
+        WifiProtocol.digest(store.file(names.get(i)))
+      );
+      assertFalse(CaptureJournal.has(context, names.get(i)));
+      log(
+        "Original " + (i + 1) + " " + names.get(i) + " SHA256 " + hashes.get(i)
+      );
+    }
+    assertEquals(2, count("SELECT count(*) FROM targets"));
+    assertTrue(calls.isEmpty());
+    photo("turn-two-saved");
+  }
+
   @Test
   public void feedbackBeforeCropAndCommit() throws Exception {
     var readyAt = new java.util.concurrent.atomic.AtomicLong();
