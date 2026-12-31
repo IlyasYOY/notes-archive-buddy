@@ -497,6 +497,55 @@ public final class ArchiveModule extends ReactContextBaseJavaModule {
     launch(request, PICK + mode, null, p);
   }
 
+  // One bounded bridge request for the overview. Decode only dimensions,
+  // never pixel buffers. Missing media remains a layout fallback in JS.
+  @ReactMethod
+  public void imageRatios(String names, Promise p) {
+    run(mediaIo, p, () -> imageRatios(store, names).toString());
+  }
+
+  static JSONObject imageRatios(Store store, String names)
+    throws JSONException {
+    if (
+      names == null || names.length() > 16_384
+    ) throw new IllegalArgumentException();
+    JSONArray requested = new JSONArray(names);
+    if (requested.length() > 256) throw new IllegalArgumentException();
+    JSONObject ratios = new JSONObject();
+    Set<String> seen = new HashSet<>();
+    for (int i = 0; i < requested.length(); i++) {
+      Object value = requested.opt(i);
+      if (!(value instanceof String name) || !seen.add(name)) continue;
+      try {
+        File image = store.file(name);
+        if (!image.isFile()) continue;
+        var bounds = new android.graphics.BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(image.getPath(), bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) continue;
+        int width = bounds.outWidth,
+          height = bounds.outHeight;
+        // PNG scans are normally already upright. Legacy images may have
+        // orientation metadata, independent of the archive's user rotation.
+        try {
+          int degrees = new androidx.exifinterface.media.ExifInterface(
+            image
+          ).getRotationDegrees();
+          if (degrees == 90 || degrees == 270) {
+            width = bounds.outHeight;
+            height = bounds.outWidth;
+          }
+        } catch (IOException | RuntimeException ignored) {
+          // A readable header is sufficient for the fallback ratio.
+        }
+        ratios.put(name, (double) width / height);
+      } catch (IOException | RuntimeException ignored) {
+        // Invalid filenames, inaccessible or corrupt images are omitted.
+      }
+    }
+    return ratios;
+  }
+
   @ReactMethod
   public void imageFormat(String name, Promise p) {
     run(mediaIo, p, () -> ImageExport.inspect(store, name).extension());
