@@ -114,6 +114,8 @@ final class Scanner extends FrameLayout {
   private ScanTorch torch;
   private int torchVersion;
   static volatile ScanTorch.Lamp testLamp;
+  static volatile java.util.function.Consumer<String> testCaptureFeedback;
+  static volatile Runnable testBeforeCrop;
   private volatile boolean stopped, busy;
   // Camera ownership, the exposure and the archive receipt change only
   // on the UI thread. The analyser can propose, but never start, a shot.
@@ -131,6 +133,8 @@ final class Scanner extends FrameLayout {
   private byte[] pendingSignature;
   private long tick;
   private volatile long retryAfter;
+  // UI-thread time of the accepted frame, not completion of archive I/O.
+  private long acceptedAt;
   private Stage hint;
   private final Logbook.Scan stats = new Logbook.Scan();
 
@@ -544,7 +548,9 @@ final class Scanner extends FrameLayout {
     } catch (Exception | OutOfMemoryError e) {
       resetSingle(false);
       post(() -> {
-        if (stopped || !bound || exposing || busy || current != generation) return;
+        if (
+          stopped || !bound || exposing || busy || current != generation
+        ) return;
         guide.clear();
         say(Stage.CAMERA_ERROR);
       });
@@ -556,14 +562,25 @@ final class Scanner extends FrameLayout {
   // Only the arrival of a camera frame has a deadline. After arrival the
   // worker owns the intact JPEG and may take longer for a large local crop.
   static final class ExposureDeadline {
-    private final java.util.concurrent.atomic.AtomicBoolean awaiting = new java.util.concurrent.atomic.AtomicBoolean(true);
-    boolean arrive() { return awaiting.compareAndSet(true, false); }
-    boolean expire() { return awaiting.compareAndSet(true, false); }
+
+    private final java.util.concurrent.atomic.AtomicBoolean awaiting =
+      new java.util.concurrent.atomic.AtomicBoolean(true);
+
+    boolean arrive() {
+      return awaiting.compareAndSet(true, false);
+    }
+
+    boolean expire() {
+      return awaiting.compareAndSet(true, false);
+    }
   }
+
   private volatile File taking;
   private ExposureDeadline exposure;
   private final Runnable exposureTimeout = () -> {
-    if (stopped || taking == null || exposure == null || !exposure.expire()) return;
+    if (
+      stopped || taking == null || exposure == null || !exposure.expire()
+    ) return;
     failed(taking);
     releaseCamera();
     if (pause.isEmpty()) reconcile();
@@ -584,6 +601,7 @@ final class Scanner extends FrameLayout {
       "scans/" + UUID.randomUUID() + ".jpg"
     );
     taking = path;
+    acceptedAt = 0;
     ExposureDeadline deadline = new ExposureDeadline();
     exposure = deadline;
     if (snapshot != null) {
@@ -623,7 +641,9 @@ final class Scanner extends FrameLayout {
             Object geometry = null;
             try {
               if (taking != path || stopped || !deadline.arrive()) return;
-              post(() -> { if (taking == path) removeCallbacks(exposureTimeout); });
+              post(() -> {
+                if (taking == path) removeCallbacks(exposureTimeout);
+              });
               geometry = SinglePage.writeStill(frame, path);
             } catch (Exception | OutOfMemoryError e) {
               if (!path.isFile()) {
@@ -654,13 +674,42 @@ final class Scanner extends FrameLayout {
     boolean manual
   ) {
     if (stopped || taking != path) {
-      path.delete();
+      if (!CaptureJournal.has(ctx, path.getName())) path.delete();
       return;
     }
     File scan = new File(path.getParentFile(), UUID.randomUUID() + ".png");
     SinglePage.Prepared prepared = null;
+    java.util.concurrent.atomic.AtomicBoolean accepted =
+      new java.util.concurrent.atomic.AtomicBoolean();
     try {
-      prepared = detector().prepare(path, scan, expected, geometry);
+      // We may tell the user to turn the page only after the whole still
+      // identity/quality decision has succeeded. Manual review is separate.
+      prepared = detector().prepare(
+        path,
+        scan,
+        expected,
+        geometry,
+        !manual && expected != null
+          ? plan -> {
+            try {
+              // Write and verify the exact recoverable crop receipt before
+              // telling the user to move. If storage fails, keep the legacy
+              // late-save feedback rather than promise an unrecoverable shot.
+              CaptureJournal.mark(ctx, path, scan, plan);
+            } catch (Exception journalFailure) {
+              return;
+            }
+            if (accepted.compareAndSet(false, true)) {
+              long at = SystemClock.elapsedRealtime();
+              post(() -> frameCaptured(path, at));
+              Runnable hook = testBeforeCrop;
+              if (
+                hook != null && ctx.getPackageName().endsWith(".uitest")
+              ) hook.run();
+            }
+          }
+          : null
+      );
     } catch (Exception | OutOfMemoryError ignored) {
       scan.delete();
     }
@@ -669,16 +718,56 @@ final class Scanner extends FrameLayout {
     // Only remember the actual still. An old preview might show a
     // different leaf if the user explicitly keeps an uncertain original.
     byte[] remembered = prepared == null ? null : prepared.signature();
-    post(() -> captured(path, result, remembered, manual));
+    boolean earlyFeedback = accepted.get();
+    post(() -> captured(path, result, remembered, manual, earlyFeedback));
   }
 
-  private void captured(File path, SinglePage.Prepared result, byte[] remembered, boolean manual) {
+  private void frameCaptured(File path, long at) {
+    if (stopped || taking != path || acceptedAt != 0) return;
+    acceptedAt = at;
+    if (!resumed() || !pause.isEmpty()) return;
+    guide.clear();
+    say(Stage.CAPTURED);
+    // Native haptic avoids waiting for RN, PNG encoding or a DB receipt.
+    // This is the only vibration for an auto-validated shot, even if the
+    // subsequent save fails and requires explicit review/retry.
+    java.util.function.Consumer<String> hook = testCaptureFeedback;
+    if (hook != null && ctx.getPackageName().endsWith(".uitest")) hook.accept(
+      path.getName()
+    );
+    try {
+      android.os.Vibrator vibrator = ctx.getSystemService(
+        android.os.Vibrator.class
+      );
+      if (vibrator != null && vibrator.hasVibrator()) vibrator.vibrate(
+        android.os.VibrationEffect.createOneShot(
+          65,
+          android.os.VibrationEffect.DEFAULT_AMPLITUDE
+        )
+      );
+    } catch (RuntimeException ignored) {}
+    WritableMap event = Arguments.createMap();
+    event.putString("name", path.getName());
+    emit("buddyFrameCaptured", event);
+  }
+
+  private void captured(
+    File path,
+    SinglePage.Prepared result,
+    byte[] remembered,
+    boolean manual,
+    boolean earlyFeedback
+  ) {
     List<String> pages = result != null && result.accepted()
       ? List.of(result.name())
       : List.of();
     if (stopped || taking != path) {
-      path.delete();
-      for (String name : pages) new File(path.getParentFile(), name).delete();
+      // Acknowledged stills survive a disposed native view. Startup recovery
+      // knows the exact crop and will finish the archive transaction.
+      if (!CaptureJournal.has(ctx, path.getName())) {
+        path.delete();
+        for (String name : pages) new File(path.getParentFile(), name).delete();
+      }
       return;
     }
     removeCallbacks(exposureTimeout);
@@ -697,6 +786,7 @@ final class Scanner extends FrameLayout {
     WritableMap capture = Arguments.createMap();
     capture.putString("name", pending);
     capture.putBoolean("manual", manual);
+    capture.putBoolean("earlyFeedback", earlyFeedback);
     WritableArray names = Arguments.createArray();
     for (String name : pages) names.pushString(name);
     capture.putArray("pages", names);
@@ -717,9 +807,17 @@ final class Scanner extends FrameLayout {
     pendingSignature = null;
     if (ok) {
       lastSaved = name;
+      // Keep the existing post-receipt duplicate/settling window. The user
+      // can turn the physical page earlier, but another exposure still waits
+      // for the receipt and the established camera settling interval.
       retryAfter = SystemClock.elapsedRealtime() + ScanGate.PAGE_TURN_MS;
       worker.execute(() -> {
         if (single != null) single.remember(signature);
+        try (Store store = new Store(ctx)) {
+          CaptureJournal.finishIfArchived(ctx, store, name);
+        } catch (Exception ignored) {
+          /* startup recovery is idempotent */
+        }
       });
       say(Stage.SAVED);
     } else {
@@ -731,6 +829,7 @@ final class Scanner extends FrameLayout {
       stats.finish(error ? Logbook.Result.FAILED : Logbook.Result.CANCEL);
       say(error ? Stage.SHOT_ERROR : Stage.SEARCH);
     }
+    acceptedAt = 0;
     exposing = false;
     busy = false;
     reconcile();
@@ -756,6 +855,9 @@ final class Scanner extends FrameLayout {
             for (int side = 0; side < 2; side++) candidates.add(
               Vision.spreadName(name, side)
             );
+            // Explicit retake/discard also removes the recovery receipt.
+            // If removing it fails, retain the source instead of dropping it.
+            CaptureJournal.discard(ctx, name);
             for (String candidate : candidates)
               if (!retained.contains(candidate)) store.file(candidate).delete();
             return null;
@@ -774,6 +876,7 @@ final class Scanner extends FrameLayout {
     removeCallbacks(exposureTimeout);
     taking = null;
     exposure = null;
+    acceptedAt = 0;
     retryAfter = SystemClock.elapsedRealtime() + 1500;
     exposing = false;
     busy = false;

@@ -23,6 +23,7 @@ final class ScanGate {
     CONFIRMING,
     MANUAL_READY,
     PROCESSING,
+    CAPTURED,
     SAVED,
     DUPLICATE,
     CAMERA_ERROR,

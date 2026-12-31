@@ -35,6 +35,8 @@ public class CameraTest extends Sandbox {
   @After
   public void cleanup() throws Exception {
     Scanner.testLamp = null;
+    Scanner.testCaptureFeedback = null;
+    Scanner.testBeforeCrop = null;
     if (store != null) end();
   }
 
@@ -49,7 +51,16 @@ public class CameraTest extends Sandbox {
   void hint(String stage) {
     assertTrue(
       "camera " + stage,
-      phone.wait(Until.hasObject(By.res("hint-" + stage)), 20000)
+      phone.wait(
+        Until.hasObject(
+          stage.equals("PROCESSING")
+            ? By.res(
+              java.util.regex.Pattern.compile("hint-(PROCESSING|CAPTURED)")
+            )
+            : By.res("hint-" + stage)
+        ),
+        20000
+      )
     );
   }
 
@@ -210,6 +221,214 @@ public class CameraTest extends Sandbox {
     }
   }
 
+  /** Real CameraX two-page smoke, with no artificial crop/DB latency. */
+  @Test
+  public void feedbackTwoCaptures() throws Exception {
+    Assume.assumeTrue(
+      "true".equals(
+        InstrumentationRegistry.getArguments().getString("secondCamera")
+      )
+    );
+    var delivered = new java.util.concurrent.atomic.AtomicInteger();
+    Scanner.testCaptureFeedback = file -> delivered.incrementAndGet();
+    open(true);
+    tap("nav-scan");
+    scans(1);
+    hint("DUPLICATE");
+    assertEquals(1, delivered.get());
+    photo("feedback-first");
+    SystemClock.sleep(800);
+    // Two static fictional virtual-camera inputs stand in for changing pages.
+    tap("scan-switch");
+    scans(2);
+    hint("DUPLICATE");
+    assertEquals(2, delivered.get());
+    assertFalse(phone.hasObject(By.res("scan-pending-save")));
+    assertTrue(calls.isEmpty());
+    SystemClock.sleep(800);
+    photo("feedback-second");
+  }
+
+  @Test
+  public void feedbackBeforeCropAndCommit() throws Exception {
+    var readyAt = new java.util.concurrent.atomic.AtomicLong();
+    var name = new java.util.concurrent.atomic.AtomicReference<String>();
+    var delivered = new java.util.concurrent.atomic.AtomicInteger();
+    CountDownLatch accepted = new CountDownLatch(1),
+      release = new CountDownLatch(1);
+    Scanner.testCaptureFeedback = file -> {
+      name.set(file);
+      readyAt.set(SystemClock.elapsedRealtime());
+      delivered.incrementAndGet();
+      accepted.countDown();
+    };
+    Scanner.testBeforeCrop = () -> {
+      try {
+        if (
+          !release.await(15, TimeUnit.SECONDS)
+        ) throw new IllegalStateException("test crop gate");
+      } catch (InterruptedException e) {
+        throw new IllegalStateException(e);
+      }
+    };
+    try {
+      open(true);
+      tap("nav-scan");
+      assertTrue(
+        "haptic invoked before crop is released",
+        accepted.await(15, TimeUnit.SECONDS)
+      );
+      hint("CAPTURED");
+      find("scan-pending-save");
+      assertTrue(new File(store.media, name.get()).length() > 0);
+      assertEquals(0, count("SELECT count(*) FROM targets"));
+      assertFalse(phone.hasObject(By.res("hint-SAVED")));
+      assertFalse(find("scan-shutter").isEnabled());
+      assertEquals(1, delivered.get());
+      photo("capture-pending");
+      // Simulate slow local crop; the user has already been told to turn.
+      SystemClock.sleep(1000);
+      assertEquals(0, count("SELECT count(*) FROM targets"));
+    } finally {
+      release.countDown();
+    }
+    scans(1);
+    assertTrue(
+      "haptic at least 1s before durable save",
+      SystemClock.elapsedRealtime() - readyAt.get() >= 1000
+    );
+    hint("DUPLICATE");
+    assertEquals(1, delivered.get());
+    assertFalse(phone.hasObject(By.res("scan-pending-save")));
+    assertTrue(calls.isEmpty());
+    photo("capture-saved");
+  }
+
+  /** Seed an acknowledged image and deliberately stop before PNG creation.
+   * The runner must force-stop the disposable package before the next method. */
+  @Test
+  public void seedInterruptedFeedback() throws Exception {
+    var name = new java.util.concurrent.atomic.AtomicReference<String>();
+    CountDownLatch accepted = new CountDownLatch(1);
+    Scanner.testCaptureFeedback = file -> {
+      name.set(file);
+      accepted.countDown();
+    };
+    Scanner.testBeforeCrop = () -> SystemClock.sleep(30000);
+    open(true);
+    tap("nav-scan");
+    assertTrue(accepted.await(15, TimeUnit.SECONDS));
+    hint("CAPTURED");
+    String source = name.get();
+    assertTrue(CaptureJournal.has(context, source));
+    assertEquals(0, count("SELECT count(*) FROM targets"));
+    String hash = WifiProtocol.digest(store.file(source));
+    context
+      .getSharedPreferences("feedback-recovery-test", 0)
+      .edit()
+      .putString("source", source)
+      .putString("hash", hash)
+      .commit();
+    assertTrue(calls.isEmpty());
+  }
+
+  @Test
+  public void recoverBesideDamagedJournal() throws Exception {
+    var prefs = context.getSharedPreferences("feedback-recovery-test", 0);
+    String source = prefs.getString("source", "");
+    assertFalse(source.isEmpty());
+    String damaged = UUID.randomUUID() + ".jpg";
+    java.nio.file.Files.copy(
+      store.file(source).toPath(),
+      store.file(damaged).toPath()
+    );
+    File journal = new File(
+      context.getFilesDir(),
+      "capture-recovery/" + damaged + ".json"
+    );
+    java.nio.file.Files.write(
+      journal.toPath(),
+      "malformed".getBytes(java.nio.charset.StandardCharsets.UTF_8)
+    );
+    open(true);
+    scans(1);
+    assertTrue(store.file(damaged).isFile());
+    assertTrue(journal.isFile());
+    assertTrue(store.read().contains(source));
+    assertFalse(CaptureJournal.has(context, source));
+    tap("card-stack");
+    tap("deck-top");
+    find("viewer-image");
+  }
+
+  @Test
+  public void afterInterruptedFeedback() throws Exception {
+    var prefs = context.getSharedPreferences("feedback-recovery-test", 0);
+    String source = prefs.getString("source", "");
+    assertFalse(source.isEmpty());
+    open(true);
+    scans(1);
+    assertTrue(store.file(source).isFile());
+    assertEquals(
+      prefs.getString("hash", ""),
+      WifiProtocol.digest(store.file(source))
+    );
+    assertTrue(store.read().contains(source));
+    assertFalse(CaptureJournal.has(context, source));
+    assertTrue(calls.isEmpty());
+    find("card-stack");
+    tap("card-stack");
+    tap("deck-top");
+    find("viewer-image");
+  }
+
+  @Test
+  public void feedbackThenCropFailureKeepsOriginal() throws Exception {
+    var delivered = new java.util.concurrent.atomic.AtomicInteger();
+    var original = new java.util.concurrent.atomic.AtomicReference<String>();
+    Scanner.testCaptureFeedback = file -> {
+      delivered.incrementAndGet();
+      original.set(file);
+    };
+    Scanner.testBeforeCrop = () -> {
+      throw new IllegalStateException("test crop failure");
+    };
+    open(true);
+    tap("nav-scan");
+    find("scan-review");
+    assertEquals(1, delivered.get());
+    assertTrue(new File(store.media, original.get()).length() > 0);
+    assertEquals(0, count("SELECT count(*) FROM targets"));
+    assertFalse(phone.hasObject(By.res("hint-SAVED")));
+    assertFalse(phone.hasObject(By.res("scan-pending-save")));
+    assertFalse(phone.hasObject(By.res("scan-review-page")));
+    Scanner.testBeforeCrop = null;
+    tap("scan-review-save");
+    scans(1);
+    assertFalse(find("scan-auto").isChecked());
+    assertEquals(1, delivered.get());
+    assertTrue(calls.isEmpty());
+  }
+
+  @Test
+  public void feedbackDiscardIsDurable() throws Exception {
+    var original = new java.util.concurrent.atomic.AtomicReference<String>();
+    Scanner.testCaptureFeedback = original::set;
+    Scanner.testBeforeCrop = () -> {
+      throw new IllegalStateException("test crop failure");
+    };
+    open(true);
+    tap("nav-scan");
+    find("scan-review");
+    assertTrue(CaptureJournal.has(context, original.get()));
+    assertEquals(0, count("SELECT count(*) FROM targets"));
+    tap("scan-review-retry");
+    assertTrue(phone.wait(Until.gone(By.res("scan-review")), 9000));
+    assertFalse(CaptureJournal.has(context, original.get()));
+    assertEquals(0, count("SELECT count(*) FROM targets"));
+    assertTrue(calls.isEmpty());
+  }
+
   @Test
   public void blockedWriteAndRetry() throws Exception {
     open(true);
@@ -250,7 +469,13 @@ public class CameraTest extends Sandbox {
         hint("PROCESSING");
         tap(button);
         back();
-        assertTrue(phone.hasObject(By.res("hint-PROCESSING")));
+        assertTrue(
+          phone.hasObject(
+            By.res(
+              java.util.regex.Pattern.compile("hint-(PROCESSING|CAPTURED)")
+            )
+          )
+        );
       } finally {
         store.db.endTransaction();
       }
@@ -360,7 +585,11 @@ public class CameraTest extends Sandbox {
       tap("nav-scan");
       hint("PROCESSING");
       tap("action-import");
-      assertTrue(phone.hasObject(By.res("hint-PROCESSING")));
+      assertTrue(
+        phone.hasObject(
+          By.res(java.util.regex.Pattern.compile("hint-(PROCESSING|CAPTURED)"))
+        )
+      );
     } finally {
       store.db.endTransaction();
     }
@@ -639,7 +868,7 @@ public class CameraTest extends Sandbox {
         phone.hasObject(
           By.res(
             java.util.regex.Pattern.compile(
-              "hint-(HOLD|TRACKING|CONFIRMING|PROCESSING)"
+              "hint-(HOLD|TRACKING|CONFIRMING|PROCESSING|CAPTURED)"
             )
           )
         ) ||

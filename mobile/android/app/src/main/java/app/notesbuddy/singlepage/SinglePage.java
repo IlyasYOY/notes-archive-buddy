@@ -97,6 +97,19 @@ public final class SinglePage implements AutoCloseable {
 
   public record Prepared(String name, byte[] signature, boolean accepted) {}
 
+  /** Immutable, already validated perspective crop in the exact decoded
+   * original's coordinate space. The recovery path never guesses a page. */
+  public record RecoveryPlan(
+    int sample,
+    boolean raw,
+    int rotation,
+    int frameWidth,
+    int frameHeight,
+    double[] corners,
+    int width,
+    int height
+  ) {}
+
   public boolean awaiting() {
     return awaiting != null;
   }
@@ -244,7 +257,9 @@ public final class SinglePage implements AutoCloseable {
     File temp = new File(file.getParentFile(), file.getName() + ".tmp");
     try {
       ByteBuffer data = frame.getPlanes()[0].getBuffer();
-      if (data.remaining() > MediaBounds.MAX_FILE_BYTES) throw new IOException("Media size");
+      if (data.remaining() > MediaBounds.MAX_FILE_BYTES) throw new IOException(
+        "Media size"
+      );
       try (FileOutputStream out = new FileOutputStream(temp)) {
         byte[] chunk = new byte[65536];
         while (data.hasRemaining()) {
@@ -295,6 +310,18 @@ public final class SinglePage implements AutoCloseable {
     Observation expected,
     Object metadata
   ) throws Exception {
+    return prepare(original, scan, expected, metadata, null);
+  }
+
+  /** accepted is notified after the actual original is durable and the
+   * still's identity/quality has been validated, before perspective PNG I/O. */
+  public Prepared prepare(
+    File original,
+    File scan,
+    Observation expected,
+    Object metadata,
+    java.util.function.Consumer<RecoveryPlan> accepted
+  ) throws Exception {
     Mat im = null;
     try {
       BitmapFactory.Options o = new BitmapFactory.Options();
@@ -310,11 +337,15 @@ public final class SinglePage implements AutoCloseable {
         ? (FrameGeometry) metadata
         : null;
       double[] norm = null;
+      boolean raw = false;
+      int rotation = 0;
       if (g != null) {
         im = MediaBounds.decode(original, sample, true);
         if (im.empty()) return new Prepared(null, null, false);
         if (o.outWidth == g.width && o.outHeight == g.height) {
-          rotate(im, g.rotation);
+          raw = true;
+          rotation = g.rotation;
+          rotate(im, rotation);
           if (expected != null) norm = g.stillNorm(
             expected.sensor,
             g.uprightWidth(),
@@ -333,7 +364,39 @@ public final class SinglePage implements AutoCloseable {
           expected.result.identity,
           expected.result.snapshot
         );
-      Engine.Result out = engine.run(im, 0, false, expectation, scan.getPath());
+      final boolean decodedRaw = raw;
+      final int decodedRotation = rotation,
+        frameWidth = im.cols(),
+        frameHeight = im.rows();
+      Engine.Result out = engine.run(
+        im,
+        0,
+        false,
+        expectation,
+        scan.getPath(),
+        accepted == null
+          ? null
+          : r -> {
+            double[] points = new double[8];
+            for (int i = 0; i < 4; i++) {
+              points[i * 2] = r.q[i].x;
+              points[i * 2 + 1] = r.q[i].y;
+            }
+            int[] size = MediaBounds.fit(r.width, r.height);
+            accepted.accept(
+              new RecoveryPlan(
+                sample,
+                decodedRaw,
+                decodedRotation,
+                frameWidth,
+                frameHeight,
+                points,
+                size[0],
+                size[1]
+              )
+            );
+          }
+      );
       if (!out.ok) {
         scan.delete();
         return new Prepared(null, out.signature, false);
@@ -345,6 +408,65 @@ public final class SinglePage implements AutoCloseable {
       return new Prepared(scan.getName(), out.signature, true);
     } finally {
       if (im != null) im.release();
+    }
+  }
+
+  /** Re-create exactly the accepted crop from its durable JPEG. No model,
+   * camera, guessed geometry or recognition call is needed after a crash. */
+  public static void recreateCrop(File original, File scan, RecoveryPlan plan)
+    throws IOException {
+    if (
+      !MediaBounds.within(plan.frameWidth(), plan.frameHeight()) ||
+      !MediaBounds.within(plan.width(), plan.height()) ||
+      plan.corners() == null ||
+      plan.corners().length != 8 ||
+      (!plan.raw() && plan.rotation() != 0) ||
+      !(plan.rotation() == 0 ||
+        plan.rotation() == 90 ||
+        plan.rotation() == 180 ||
+        plan.rotation() == 270)
+    ) throw new IOException("Capture plan");
+    Mat im = MediaBounds.decode(original, plan.sample(), plan.raw());
+    try (Engine.Pool pool = new Engine.Pool()) {
+      rotate(im, plan.rotation());
+      if (
+        im.cols() != plan.frameWidth() || im.rows() != plan.frameHeight()
+      ) throw new IOException("Capture frame");
+      Point[] quad = new Point[4];
+      for (int i = 0; i < 4; i++) {
+        double x = plan.corners()[i * 2],
+          y = plan.corners()[i * 2 + 1];
+        if (
+          !Double.isFinite(x) ||
+          !Double.isFinite(y) ||
+          x < 0 ||
+          y < 0 ||
+          x > im.cols() ||
+          y > im.rows()
+        ) throw new IOException("Capture boundaries");
+        quad[i] = new Point(x, y);
+      }
+      double sign = 0;
+      for (int i = 0; i < 4; i++) {
+        Point a = quad[i],
+          b = quad[(i + 1) % 4],
+          c = quad[(i + 2) % 4];
+        double cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+        if (
+          Math.abs(cross) < 1 || (sign != 0 && Math.signum(cross) != sign)
+        ) throw new IOException("Capture geometry");
+        sign = Math.signum(cross);
+      }
+      Mat page = Engine.warp(im, quad, plan.width(), plan.height(), pool);
+      if (!Imgcodecs.imwrite(scan.getPath(), page)) throw new IOException(
+        "PNG"
+      );
+      MediaBounds.verify(scan);
+      try (FileOutputStream out = new FileOutputStream(scan, true)) {
+        out.getFD().sync();
+      }
+    } finally {
+      im.release();
     }
   }
 

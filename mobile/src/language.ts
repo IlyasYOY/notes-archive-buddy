@@ -203,15 +203,20 @@ const english = {
   'Не удалось определить разворот. Повтори попытку или сохрани оригинал.':
     'Could not detect a spread. Try again or save the original.',
   'Проверь границы страницы перед сохранением.': 'Check the page edges before saving.',
+  'Не удалось подготовить скан. Можно переснять или сохранить оригинал.':
+    'Could not prepare the scan. Retake the photo or save the original.',
   'Границы страницы не определены. Можно переснять или сохранить фото целиком.':
     'Page edges were not detected. Retake the photo or save the whole image.',
   Обрабатываю: 'Processing',
+  'Снято. Можно листать': 'Captured. You can turn the page',
+  'Сохраняю скан': 'Saving scan',
   'Готово. Можно листать дальше': 'Saved. Turn the page',
   'Уже снято. Можно листать дальше': 'Already scanned. Turn the page',
   'Камера недоступна. Смени камеру': 'Camera unavailable. Switch cameras',
   'Не удалось снять. Держи телефон ровно': 'Capture failed. Hold the phone level',
   'Покажи все углы листа': 'Show all four corners',
   'Не удалось сохранить снимок': 'Could not save the photo',
+  'Не удалось отменить снимок. Повтори попытку.': 'Could not discard the photo. Try again.',
   'Закрыть камеру': 'Close camera',
   'Просмотреть сканы': 'View scans',
   'Импортировать фото': 'Import photo',
@@ -342,6 +347,8 @@ const english = {
   ' Текст не получен.': ' No text received.',
   ' Сохранён текст предыдущей попытки.': ' Text from the previous attempt was saved.',
   'Архив изменился. Повтори действие.': 'Archive changed. Try again.',
+  'Не удалось восстановить некоторые снимки. Повторим при следующем запуске.':
+    'Some captures could not be recovered. Recovery will retry on the next launch.',
   'Нет задания для ответа': 'No matching job for this response',
   'Не удалось обновить архив': 'Could not update archive',
   'В копии отсутствуют изображения': 'Images missing from backup',

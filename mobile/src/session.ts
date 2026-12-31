@@ -60,8 +60,28 @@ export type Bridge = {
   control: (resume: boolean) => Promise<void>;
   clean: (all: boolean) => Promise<boolean>;
   prune: (names: string) => Promise<void>;
+  recoverCaptures?: (knownJson: string) => Promise<string>;
+  finishRecoveredCapture?: (name: string) => Promise<void>;
 };
 type Change = (doc: Archive) => Archive;
+type RecoveredCapture = { name: string; pages: string[]; full: boolean };
+function validRecovery(item: unknown): item is RecoveredCapture {
+  const capture = item as RecoveredCapture | undefined;
+  const validName = (name: unknown): name is string =>
+    typeof name === 'string' && /^[a-f0-9-]{36}\.(jpg|png)$/.test(name);
+  return (
+    !!capture &&
+    validName(capture.name) &&
+    typeof capture.full === 'boolean' &&
+    Array.isArray(capture.pages) &&
+    capture.pages.length >= 1 &&
+    capture.pages.length <= 2 &&
+    capture.pages.every(validName) &&
+    new Set(capture.pages).size === capture.pages.length &&
+    !capture.pages.includes(capture.name) &&
+    !(item as { error?: boolean }).error
+  );
+}
 export function statusFor(p: { version: string; answer: { partial: boolean } | null }, job?: Job) {
   if (job?.version === p.version) return job.state === 'received' ? 'sending' : job.state;
   return p.answer ? (p.answer.partial ? 'partial' : 'done') : 'blank';
@@ -195,13 +215,62 @@ export class Session {
       } else this.render(this.doc, queue);
     }
   }
+  private async recoverCaptures(): Promise<boolean> {
+    if (!this.native.recoverCaptures && !this.native.finishRecoveredCapture) return false;
+    if (!this.native.recoverCaptures || !this.native.finishRecoveredCapture) return true;
+    let items: unknown;
+    try {
+      items = JSON.parse(await this.native.recoverCaptures(JSON.stringify(media(this.doc))));
+    } catch {
+      return true;
+    }
+    if (!Array.isArray(items)) return true;
+    let warning = false;
+    for (const capture of items) {
+      if (!validRecovery(capture)) {
+        // An unreadable journal is never interpreted as a new page or removed.
+        // Continue recovering unrelated, well-formed records.
+        warning = true;
+        continue;
+      }
+      try {
+        let committed = false;
+        for (let n = 0; n < 4; n++) {
+          await this.reload();
+          if (media(this.doc).includes(capture.name)) {
+            // A crash after SQLite commit but before journal receipt is not
+            // another capture. Native verifies the archive reference.
+            committed = true;
+            break;
+          }
+          if (await this.write(addFrame(this.doc, capture.name, capture.pages, capture.full))) {
+            committed = true;
+            break;
+          }
+        }
+        if (!committed) throw Error('Не удалось восстановить снимок');
+        await this.native.finishRecoveredCapture(capture.name);
+      } catch {
+        // Leave this record for the next startup, but keep the existing archive
+        // usable even when storage or a single journal is damaged.
+        warning = true;
+      }
+    }
+    return warning;
+  }
   open() {
     return this.serial(async () => {
       await this.reload();
-      if (!this.doc.manualTrash) await this.native.clean(false);
-      await this.reload();
-      await this.native.prune(JSON.stringify(media(this.doc)));
+      const recoveryWarning = await this.recoverCaptures();
+      // Never run destructive cleanup on an uncertain recovery. Native also
+      // recognizes and retains damaged journals independently of this caller.
+      if (!recoveryWarning) {
+        if (!this.doc.manualTrash) await this.native.clean(false);
+        await this.reload();
+        await this.native.prune(JSON.stringify(media(this.doc)));
+      }
       await this.sync();
+      return recoveryWarning;
     });
   }
   refresh(expire = false) {
