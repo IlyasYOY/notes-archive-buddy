@@ -234,6 +234,111 @@ public class PageNumberTest extends Sandbox {
     assertTrue(store.read().contains("Rotated"));
   }
 
+  private void badge(
+    android.view.View root,
+    String number,
+    int color,
+    String source
+  ) {
+    waitUntil(
+      "number source " + source,
+      () -> find("viewer-image").getContentDescription().contains(source),
+      5000
+    );
+    instr.runOnMainSync(() -> {
+      var view = root.findViewWithTag("viewer-number-badge");
+      assertTrue(view instanceof android.widget.TextView);
+      var badge = (android.widget.TextView) view;
+      assertEquals(number, badge.getText().toString());
+      // React Native places the actual glyph colour in a foreground span.
+      int visibleColor = badge.getCurrentTextColor();
+      if (badge.getText() instanceof android.text.Spanned styled) {
+        for (var span : styled.getSpans(0, styled.length(), android.text.style.ForegroundColorSpan.class)) {
+          if (styled.getSpanStart(span) == 0 && styled.getSpanEnd(span) == styled.length()) visibleColor = span.getForegroundColor();
+        }
+      }
+      assertEquals(color, visibleColor);
+    });
+  }
+
+  private void editBadgeNumber(String number) {
+    tap("action-number");
+    var field = phone.wait(
+      Until.findObject(By.clazz("android.widget.EditText")),
+      4000
+    );
+    assertNotNull(field);
+    field.setText(number);
+    pause(400);
+    tap("action-check");
+  }
+
+  private void numberBadgePresentation(boolean english) throws Exception {
+    archive(1, 0, true);
+    for (int i = 0; i < edits.length(); i++) {
+      var e = edits.getJSONObject(i);
+      if ("p-1.answer".equals(e.getString("key"))) e
+        .getJSONObject("value")
+        .put("number", "4");
+    }
+    store.save(
+      new JSONObject().put("version", 1).put("edits", edits).toString(),
+      names
+    );
+    if (english) RecognitionService.testLocales =
+      android.os.LocaleList.forLanguageTags("en-US");
+    var monitor = instr.addMonitor(MainActivity.class.getName(), null, false);
+    android.view.View root;
+    try {
+      open(true);
+      root = monitor.getLastActivity().getWindow().getDecorView();
+    } finally {
+      instr.removeMonitor(monitor);
+    }
+    tap("card-stack");
+    tap("deck-top");
+    String auto = english
+      ? "automatic page number"
+      : "номер определён автоматически";
+    String manual = english
+      ? "manually entered page number"
+      : "номер указан вручную";
+    badge(root, "4", 0xff666666, auto);
+    photo("number-auto");
+    // Same numeric value intentionally becomes a manual override; the color
+    // changes while the text remains just the number.
+    editBadgeNumber("4");
+    badge(root, "4", 0xff1c332b, manual);
+    assertFalse(find("viewer-image").getContentDescription().contains(auto));
+    photo("number-manual");
+    editBadgeNumber("39");
+    badge(root, "39", 0xff1c332b, manual);
+    editBadgeNumber("");
+    waitUntil(
+      "cleared badge",
+      () -> !find("viewer-image").getContentDescription().contains(manual),
+      5000
+    );
+    instr.runOnMainSync(() ->
+      assertNull(root.findViewWithTag("viewer-number-badge"))
+    );
+    assertFalse(find("viewer-image").getContentDescription().contains(auto));
+    assertTrue(calls.isEmpty());
+    assertTrue(
+      store.read().contains("Synthetic") || store.read().contains("Test 1")
+    );
+  }
+
+  @Test
+  public void badgeRussian() throws Exception {
+    numberBadgePresentation(false);
+  }
+
+  @Test
+  public void badgeEnglish() throws Exception {
+    numberBadgePresentation(true);
+  }
+
   @Test
   public void existingNumber() throws Exception {
     archive(1, 1, true);
