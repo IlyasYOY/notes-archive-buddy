@@ -681,7 +681,11 @@ public class CameraTest extends Sandbox {
       () -> phone.hasObject(By.res("scan-shutter").enabled(true)),
       20000
     );
-    tap("scan-auto");
+    // Neither a full spread nor an empty scene is a single-page auto candidate.
+    assertTrue(find("scan-auto").isChecked());
+    SystemClock.sleep(2000);
+    assertEquals(0, count("SELECT count(*) FROM targets"));
+    assertFalse(phone.hasObject(By.res("scan-review")));
     tap("scan-shutter");
     find("scan-review");
     assertEquals(0, count("SELECT count(*) FROM targets"));
@@ -697,6 +701,7 @@ public class CameraTest extends Sandbox {
     assertEquals(0, count("SELECT count(*) FROM targets"));
     tap("scan-review-save");
     scans(2);
+    assertFalse(find("scan-auto").isChecked());
     assertTrue(calls.isEmpty());
   }
 
@@ -710,7 +715,11 @@ public class CameraTest extends Sandbox {
       () -> phone.hasObject(By.res("scan-shutter").enabled(true)),
       20000
     );
-    tap("scan-auto");
+    // Neither a full spread nor an empty scene is a single-page auto candidate.
+    assertTrue(find("scan-auto").isChecked());
+    SystemClock.sleep(2000);
+    assertEquals(0, count("SELECT count(*) FROM targets"));
+    assertFalse(phone.hasObject(By.res("scan-review")));
     tap("scan-shutter");
     find("scan-review");
     assertFalse(phone.hasObject(By.res("scan-review-page")));
@@ -721,6 +730,7 @@ public class CameraTest extends Sandbox {
     photo("manual-no-page");
     tap("scan-review-save");
     scans(1);
+    assertFalse(find("scan-auto").isChecked());
     var entries = new org.json.JSONObject(store.read()).getJSONArray("edits");
     boolean full = false;
     for (int i = 0; i < entries.length(); i++) {
