@@ -9,11 +9,13 @@ PROCESSOR := $(NATIVE)/dist/Processor/Processor
 MAC_ENV := UV_PROJECT_ENVIRONMENT=$(NATIVE)/python
 MAC_PY := $(MAC_ENV) uv run --offline --no-sync --no-cache --python 3.13 python
 
-.PHONY: setup-mac-native mac-native mac-processor check-mac-swift
+.PHONY: setup-mac-native mac-native mac-processor check-mac-swift models-page-mac
+models-page-mac:
+	$(PY) -c 'from margin.mac_models import verified_page_model; verified_page_model(download=True)'
 setup-mac-native:
 	uv sync --locked --inexact
 	$(MAC_ENV) uv sync --locked --managed-python --python 3.13 --group macos --no-dev
-	$(MAKE) models-orientation
+	$(MAKE) models-orientation models-page-mac
 
 $(NATIVE)/keychain: native/Keychain.swift native/Mac/Makefile
 	mkdir -p $(NATIVE)
@@ -29,8 +31,8 @@ $(NATIVE)/book.icns: native/Mac/mark.svg scripts/mac-icon.swift
 	iconutil -c icns $(NATIVE)/book.iconset
 
 mac-processor: $(PROCESSOR)
-$(PROCESSOR): scripts/mac_engine.py $(wildcard margin/*.py) models.lock.json uv.lock $(NATIVE)/vision $(NATIVE)/keychain native/Mac/Makefile
-	$(MAKE) models-orientation
+$(PROCESSOR): scripts/mac_engine.py $(wildcard margin/*.py) models.lock.json native/Mac/page-model.lock.json uv.lock $(NATIVE)/vision $(NATIVE)/keychain native/Mac/Makefile
+	$(MAKE) models-orientation models-page-mac
 	@test -f $(NATIVE)/python/pyvenv.cfg || (echo 'Run make setup-mac-native' && exit 1)
 	PYINSTALLER_CONFIG_DIR="$(CURDIR)/$(NATIVE)/cache" $(MAC_PY) -m PyInstaller --clean \
 		--noconfirm --console --onedir --name Processor \
@@ -38,6 +40,8 @@ $(PROCESSOR): scripts/mac_engine.py $(wildcard margin/*.py) models.lock.json uv.
 		--paths "$(CURDIR)" --add-data "$(CURDIR)/models.lock.json:." \
 		--add-data "$(CURDIR)/var/models/orientation/inference.onnx:models/orientation" \
 		--add-data "$(CURDIR)/var/models/orientation/inference.yml:models/orientation" \
+		--add-data "$(CURDIR)/var/models/page/lcnet100_h_e_bifpn_256_fp32.onnx:models/page" \
+		--add-data "$(CURDIR)/native/Mac/page-model.lock.json:native/Mac" \
 		--add-binary "$(CURDIR)/$(NATIVE)/keychain:.build" --add-binary "$(CURDIR)/$(NATIVE)/vision:.build" \
 		--collect-binaries onnxruntime scripts/mac_engine.py
 	$@ --probe </dev/null

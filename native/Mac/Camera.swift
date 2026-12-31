@@ -10,6 +10,7 @@ struct CameraFrame: Sendable {
     let jpeg: Data
     let timeMs: Int
     var arrival: ContinuousClock.Instant = .now
+    var continuous = true
 }
 
 typealias FrameSink = @MainActor @Sendable (CameraFrame) async -> Void
@@ -33,6 +34,7 @@ final class MacCamera: NSObject, VideoSource, AVCaptureVideoDataOutputSampleBuff
     private var lost: LossHandler?
     private var inFlight = false
     private var lastFrame: Double = -.infinity
+    private var lastArrival: ContinuousClock.Instant?
     private var origin: Double?
 
     @MainActor var preview: AVCaptureSession? { session }
@@ -126,7 +128,14 @@ final class MacCamera: NSObject, VideoSource, AVCaptureVideoDataOutputSampleBuff
         let arrival = ContinuousClock.now
         if origin == nil { origin = time }
         let ms = Int(((time - (origin ?? time)) * 1000).rounded())
+        var continuous = true
+        if let lastArrival {
+            let delta = lastArrival.duration(to: arrival).components
+            let elapsed = Double(delta.seconds) + Double(delta.attoseconds) / 1e18
+            continuous = abs(elapsed - (time - lastFrame)) <= 0.180
+        }
         lastFrame = time
+        lastArrival = arrival
         let image = CIImage(cvPixelBuffer: buffer)
         let scale = min(
             1, 3840 / max(image.extent.width, image.extent.height),
@@ -142,7 +151,7 @@ final class MacCamera: NSObject, VideoSource, AVCaptureVideoDataOutputSampleBuff
         }
         inFlight = true
         Task { [weak self] in
-            await sink(CameraFrame(jpeg: jpeg, timeMs: ms, arrival: arrival))
+            await sink(CameraFrame(jpeg: jpeg, timeMs: ms, arrival: arrival, continuous: continuous))
             guard let self else { return }
             self.sessionQueue.async { self.inFlight = false }
         }
@@ -179,8 +188,22 @@ final class Scanner {
     var choices = [CameraChoice]()
     var report: ScanReport?
     var guide: ScanReport?
+    var automatic = true
+    private(set) var reviewRaw: Data?
+    private(set) var reviewImage: Data?
+    private(set) var committing = false
+    private var manualAt: ContinuousClock.Instant?
+    private var manualInFlight = false
+    private var generation = 0
+    var manualArmed: Bool { manualAt != nil || manualInFlight }
     #if NAB_TESTS
     var testFrame: Data?
+    var testAnalysisMS = 0.0
+    var testCommitMS = 0.0
+    private func milliseconds(since start: ContinuousClock.Instant) -> Double {
+        let d = start.duration(to: .now).components
+        return Double(d.seconds) * 1000 + Double(d.attoseconds) / 1e15
+    }
     #endif
     @ObservationIgnored private var expire: Task<Void, Never>?
     private var resumeAt: ContinuousClock.Instant?
@@ -235,32 +258,130 @@ final class Scanner {
         }
     }
 
-    func receive(_ frame: CameraFrame) async {
-        guard pending == nil, phase == .live else { return }
-        if let resumeAt, frame.arrival < resumeAt { return }
-        let deadline = frame.arrival.advanced(by: .milliseconds(600))
-        guard ContinuousClock.now < deadline else { return }
+    func setAutomatic(_ value: Bool) {
+        guard !committing, reviewRaw == nil, !manualArmed, value != automatic else { return }
+        automatic = value
+        guide = nil
+        generation += 1
+    }
+
+    func captureManual() {
+        guard phase == .live, !committing, reviewRaw == nil, !manualArmed else { return }
+        manualAt = .now
+        generation += 1
+        guide = nil
+    }
+
+    private func record(_ update: ScanReport) {
+        report = update
+        guide = update
+        if let key = update.key {
+            lastKey = key
+            if let thumbnail = update.thumbnails?["single"] { recent = [thumbnail] } else { recent = [] }
+            resumeAt = .now.advanced(by: .milliseconds(1500))
+        }
+    }
+
+    func saveReview() async {
+        guard phase == .live, !committing, pending == nil,
+              reviewRaw != nil, reviewImage != nil else { return }
+        committing = true
         let task = Task { [self] in
-            defer { pending = nil }
+            defer { pending = nil; committing = false }
+            do {
+                let update = try await processor.call("commit-frame", as: ScanReport.self)
+                record(update)
+                if update.key != nil || update.status == "duplicate" {
+                    reviewRaw = nil
+                    reviewImage = nil
+                } else {
+                    reviewImage = nil
+                }
+            } catch { fail(error) }
+        }
+        pending = task
+        await task.value
+    }
+
+    func retryReview() async {
+        guard phase == .live, !committing, pending == nil, reviewRaw != nil else { return }
+        committing = true
+        let task = Task { [self] in
+            defer { pending = nil; committing = false }
+            do {
+                try await processor.apply("discard-frame")
+                reviewRaw = nil
+                reviewImage = nil
+                guide = nil
+                resumeAt = .now
+                generation += 1
+            } catch { fail(error) }
+        }
+        pending = task
+        await task.value
+    }
+
+    func adjustReview() async {
+        guard phase == .live, !committing, pending == nil, let raw = reviewRaw else { return }
+        committing = true
+        await stop()
+        owner?.reviewCameraPhoto(raw)
+    }
+
+    func receive(_ frame: CameraFrame) async {
+        guard pending == nil, phase == .live, reviewRaw == nil else { return }
+        if let resumeAt, frame.arrival < resumeAt, manualAt == nil { return }
+        if let manualAt, frame.arrival < manualAt { return }
+        let manual = manualAt != nil
+        let attempt = generation
+        let deadline = frame.arrival.advanced(by: .milliseconds(1100))
+        guard ContinuousClock.now < deadline else { return }
+        if manual { manualAt = nil; manualInFlight = true }
+        let task = Task { [self] in
+            defer { pending = nil; if manual { manualInFlight = false } }
             do {
                 var update = try await processor.call(
-                    "frame", ["timeMs": frame.timeMs], data: frame.jpeg, as: ScanReport.self)
-                guard phase == .live, ContinuousClock.now < deadline else { return }
+                    "frame", ["timeMs": frame.timeMs,
+                              "manual": manual, "automatic": automatic, "generation": attempt,
+                              "continuous": frame.continuous], data: frame.jpeg, as: ScanReport.self)
+                #if NAB_TESTS
+                testAnalysisMS = milliseconds(since: frame.arrival)
+                #endif
+                guard phase == .live, attempt == generation else {
+                    if update.status == "processing" || update.status == "review" {
+                        try await processor.apply("discard-frame")
+                    }
+                    return
+                }
+                if manual {
+                    expire?.cancel()
+                    reviewRaw = frame.jpeg
+                    reviewImage = update.reviewImage
+                    guide = update
+                    return
+                }
+                let analysisDeadline = frame.arrival.advanced(by: .milliseconds(800))
+                guard ContinuousClock.now < analysisDeadline else {
+                    try await processor.apply("discard-frame")
+                    return
+                }
                 expire?.cancel()
                 guide = update
                 report = update
                 if update.status == "processing" {
-                    // The confirmation is separate so progress can reach the end
-                    // while both pages are still being prepared and committed.
+                    committing = true
+                    defer { committing = false }
+                    // This pending ticket belongs to a separately confirmed frame.
+                    #if NAB_TESTS
+                    let commitStarted = ContinuousClock.now
+                    #endif
                     update = try await processor.call("commit-frame", as: ScanReport.self)
-                    report = update
-                    guide = update
+                    #if NAB_TESTS
+                    testCommitMS = milliseconds(since: commitStarted)
+                    #endif
+                    record(update)
                 }
-                if let key = update.key {
-                    lastKey = key
-                    recent = ["single", "left", "right"].compactMap { update.thumbnails?[$0] }
-                    resumeAt = .now.advanced(by: .milliseconds(1500))
-                } else {
+                if update.key == nil {
                     expire = Task { [weak self] in
                         do { try await Task.sleep(until: deadline, clock: .continuous) }
                         catch { return }
@@ -290,6 +411,10 @@ final class Scanner {
             await startup?.value
             await source.stop()
             await pending?.value
+            reviewRaw = nil
+            reviewImage = nil
+            manualAt = nil
+            manualInFlight = false
             if reserved {
                 do { try await processor.apply("end") } catch { owner?.problem = error.localizedDescription }
                 do { try await owner?.showCapture(lastKey, openFirst: false) } catch {

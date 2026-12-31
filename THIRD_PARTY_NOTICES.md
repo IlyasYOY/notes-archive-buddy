@@ -6,12 +6,13 @@ The MIT license in LICENSE covers code written for Notes Archive Buddy. Dependen
 
 Both clients use PaddlePaddle's [PP-LCNet_x1_0_doc_ori_onnx](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx) to detect page orientation. Builds include the original weights from revision `7330ab7039123e46af2dc03154b9969aa412c61d`. Android renames the file to `orientation.onnx`. [models.lock.json](models.lock.json) specifies sizes and SHA-256 hashes. The model uses the [Apache 2.0](LICENSES/Apache-2.0.txt) license.
 
-Android single-page camera mode uses the unmodified DocAligner Community LC100
-document-boundary model, © DOCSAID, [Apache 2.0](LICENSES/Apache-2.0.txt).
+Both single-page camera implementations use the unmodified DocAligner Community
+LC100 document-boundary model, © DOCSAID, [Apache 2.0](LICENSES/Apache-2.0.txt).
 The exact `lcnet100_h_e_bifpn_256_fp32.onnx` file from
 [release 1.1.1](https://github.com/DocsaidLab/DocAligner/releases/tag/1.1.1)
 is pinned by size and SHA-256 in [mobile/models.lock.json](mobile/models.lock.json)
-and packaged as `page.onnx`. The decoder and safety checks are independent
+and [native/Mac/page-model.lock.json](native/Mac/page-model.lock.json). Android
+packages it as `page.onnx`. The heatmap decoders and safety checks are independent
 adaptations. No training datasets are included. See the publisher's
 [licensing information](https://docsaid.org/en/licensing).
 

@@ -148,6 +148,7 @@ struct PhotoPreview: Decodable, Sendable {
     let preview: Data
     let rotation, width, height: Int
     let corners: [[Double]]?
+    let singleOnly: Bool?
     static let full = [[0.0, 0.0], [1, 0], [1, 1], [0, 1]]
 }
 
@@ -161,6 +162,7 @@ struct ScanReport: Decodable, Sendable {
     let outline: [[Double]]?
     let status: String?
     let thumbnails: [String: Data]?
+    let reviewImage: Data?
 
     var key: String? { item.map { id + "/" + $0.id } }
 }

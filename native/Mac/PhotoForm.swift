@@ -5,12 +5,13 @@ struct PhotoForm: View {
     let data: Data
     @ViewState private var preview: PhotoPreview
     @ViewState private var corners: [[Double]]
-    @ViewState private var mode = "auto"
+    @ViewState private var mode: String
     @ViewState private var turning = false
 
     init(data: Data, preview: PhotoPreview) {
         self.data = data
         _preview = ViewState(initialValue: preview)
+        _mode = ViewState(initialValue: preview.singleOnly == true ? "single" : "auto")
         _corners = ViewState(initialValue: preview.corners ?? PhotoPreview.full)
     }
 
@@ -23,7 +24,8 @@ struct PhotoForm: View {
             do {
                 let next = try await book.processor.call(
                     "photo",
-                    ["rotation": (preview.rotation + angle + 360) % 360, "orient": false],
+                    ["rotation": (preview.rotation + angle + 360) % 360, "orient": false,
+                     "singleOnly": preview.singleOnly == true],
                     data: data, as: PhotoPreview.self)
                 let adjusted = corners.map { p in angle > 0 ? [1 - p[1], p[0]] : [p[1], 1 - p[0]] }
                 preview = next
@@ -37,16 +39,21 @@ struct PhotoForm: View {
             HStack {
                 Text(tr("Границы снимка")).font(.title2.weight(.semibold))
                 Spacer()
-                Picker(tr("Формат"), selection: $mode) {
-                    Text(tr("Авто")).tag("auto")
-                    Text(tr("Один лист")).tag("single")
-                    Text(tr("Разворот")).tag("spread")
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 260)
+                if preview.singleOnly != true {
+                    // Explicit legacy file import retains its historical layouts.
+                    Picker(tr("Формат"), selection: $mode) {
+                        Text(tr("Авто")).tag("auto")
+                        Text(tr("Один лист")).tag("single")
+                        Text(tr("Разворот")).tag("spread")
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 260)
+                }
             }
             Text(
-                preview.corners == nil
-                    ? tr("Границы не найдены. Перетащи четыре угла или оставь всё фото.")
-                    : tr("Перетащи углы рамки к краям бумаги.")
+                preview.singleOnly == true
+                    ? tr("Разметь один лист или оставь исходное фото целиком.")
+                    : preview.corners == nil
+                        ? tr("Границы не найдены. Перетащи четыре угла или оставь всё фото.")
+                        : tr("Перетащи углы рамки к краям бумаги.")
             )
             .foregroundStyle(Color.dimmed)
             CroppingArea(data: preview.preview, corners: $corners)

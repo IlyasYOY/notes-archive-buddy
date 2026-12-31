@@ -16,10 +16,10 @@ from unittest.mock import patch
 
 import cv2 as cv
 
-from margin import capture, keychain, remote
+from margin import capture, keychain, mac_single, remote
 from margin.files import ROOT, VAR, dump, load, private_dir
 from margin.fixtures import paper, scene
-from margin.vision import decode_camera, encode
+from margin.vision import encode
 from scripts.mac_engine import LENGTH, run
 
 APP = ROOT / os.environ.get("NAB_TEST_MAC_OUTPUT", "output/macos") / "Notes Archive Buddy.app"
@@ -44,15 +44,20 @@ def host(folder):
         raise ValueError("Invalid fixture directory")
     saved_keys = []
     write = capture.atomic_write
+    locate = mac_single.candidates
+
+    def delayed_detector(image, live, expected=None):
+        if live and (folder / "slow-detector").exists():
+            time.sleep(0.620)
+        return locate(image, live, expected)
 
     def delayed_write(path, data):
-        # Stop the source while the right side of the fifth spread is still staged.
-        if path.parent.name == "005" and path.name == "right-scan.png":
-            (folder / "saving").touch()
+        if path.name == "single-scan.png" and (folder / "hold-single-commit").exists():
+            (folder / "saving-single").touch()
             deadline = time.monotonic() + 15
-            while not (folder / "stopped").exists():
+            while not (folder / "stopped-single").exists():
                 if time.monotonic() > deadline:
-                    raise AssertionError("Test source did not stop during write")
+                    raise AssertionError("Single-page source did not stop during commit")
                 time.sleep(0.01)
         write(path, data)
 
@@ -93,6 +98,7 @@ def host(folder):
         patch.object(keychain, "save", side_effect=saved_keys.append),
         patch.object(remote, "send", side_effect=fake),
         patch.object(capture, "atomic_write", delayed_write),
+        patch.object(mac_single, "candidates", delayed_detector),
     ):
         run(folder / "sessions", sys.stdin.buffer, sys.stdout.buffer)
 
@@ -105,9 +111,6 @@ def window(folder):
     (folder / "broken.jpg").write_bytes(b"not a jpeg")
     for i in range(5):
         (folder / f"scan-{i}.jpg").write_bytes(spread(i))
-    dropout = decode_camera((folder / "scan-0.jpg").read_bytes())
-    cv.rectangle(dropout, (0, 60), (150, 940), (235, 235, 235), -1)
-    (folder / "lost-edge.jpg").write_bytes(encode(dropout, ".jpg", 94))
     subprocess.run(
         [TESTS, sys.executable, folder, SCREENSHOTS],
         cwd=ROOT,
@@ -121,6 +124,27 @@ def window(folder):
         check=True,
     )
     check_layout(folder)
+    with tempfile.TemporaryDirectory(dir=private_dir(TEST_ROOT)) as name:
+        single_window(Path(name))
+
+
+def single_window(folder):
+    private_dir(SCREENSHOTS)
+    (folder / ".synthetic").touch()
+    (folder / "calls").touch()
+    (folder / "mode").write_text("normal")
+    (folder / "scan-0.jpg").write_bytes(spread(0))
+    for i in range(5):
+        image = scene(paper(30 + i)[0], size=(1500, 1000))
+        if i == 2:
+            image[(image == [48, 69, 79]).all(2)] = 236
+        (folder / f"single-{i}.jpg").write_bytes(encode(image, ".jpg", 94))
+    subprocess.run(
+        [TESTS, sys.executable, folder, SCREENSHOTS, "--single-scan"],
+        cwd=ROOT,
+        timeout=90,
+        check=True,
+    )
 
 
 def check_layout(folder):
@@ -276,11 +300,36 @@ def bundle(home):
             assert call("image", dict(original, id=current["id"])) == expected
         assert before == path.read_bytes()
         call("start")
-        for ms, stage in [(0, "hold"), (160, "hold"), (320, "processing")]:
-            assert call("frame", {"timeMs": ms}, raw)["status"] == stage
-        receipt = call("commit-frame")
-        assert receipt["status"] == "saved" and receipt["pages"] == 2
+        for ms in (0, 160, 320, 480):
+            reading = call("frame", {"timeMs": ms}, raw)
+            assert reading["status"] != "processing" and reading["pages"] == 0
+        manual = call("frame", {"timeMs": 640, "manual": True}, raw)
+        assert manual["status"] == "manual-review" and manual["pages"] == 0
         call("end")
+        # Verify the exact packaged model and default one-page path, not
+        # an environment-dependent source-tree model.
+        single = encode(scene(paper(11)[0], size=(1920, 1080)), ".jpg", 94)
+        call("start")
+        for ms, stage in [(0, "hold"), (160, "hold"), (320, "confirming"), (480, "processing")]:
+            assert call("frame", {"timeMs": ms}, single)["status"] == stage
+        receipt = call("commit-frame")
+        assert receipt["pages"] == 1 and receipt["item"]["mode"] == "single"
+        call("end")
+        new = call("library")
+        item = new["frames"][-1]
+        assert (
+            call(
+                "image",
+                {
+                    "id": item["id"],
+                    "session": item["session"],
+                    "side": "single",
+                    "access": new["access"],
+                    "view": "original",
+                },
+            )
+            == single
+        )
         # Materialise the shared journal from the old and current layouts.
         info = call("library")
         call("trash-sync", dict(access=info["access"], revision=info["revision"], action="empty"))
@@ -309,4 +358,4 @@ if __name__ == "__main__":
     else:
         os.umask(0o077)
         with tempfile.TemporaryDirectory(dir=private_dir(TEST_ROOT)) as tmp:
-            {"window": window, "bundle": bundle}[sys.argv[1]](Path(tmp))
+            {"window": window, "bundle": bundle, "single": single_window}[sys.argv[1]](Path(tmp))

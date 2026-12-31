@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import fcntl
 import json
 import os
@@ -19,12 +20,13 @@ from PIL import UnidentifiedImageError
 from margin import keychain
 from margin.files import ROOT, VAR, private_dir
 from margin.library import checked, readings
-from margin.mac_scan import ScanGate, preview
-from margin.orientation import classifier
+from margin.mac_single import SingleGate, detector
+from margin.orientation import classifier, upright
 from margin.remote import RemoteError
 from margin.studio import MIB, Conflict, Studio, thumbnails
 from margin.sync_net import Wifi
 from margin.sync_store import SyncStore
+from margin.vision import archive_scan, decode_camera, encode, fit, rectify
 
 # One request at a time, with a binary tail for pictures. Recognition is the one
 # operation that can wait for the network. The UI can keep reading while it runs.
@@ -32,7 +34,7 @@ LENGTH = struct.Struct(">I")
 PICTURES = {"frame": 12 * MIB, "photo": 32 * MIB}
 READS = {"library", "image", "history", "previous", "key-status"}
 EDITS = {"pages", "settings", "layout", "preview-layout", "prepare", "photo/cancel"}
-CAPTURE = {"frame", "commit-frame", "end", "start", "photo"}
+CAPTURE = {"frame", "commit-frame", "discard-frame", "end", "start", "photo"}
 
 
 class MacEngine:
@@ -47,29 +49,70 @@ class MacEngine:
         self.worker = ThreadPoolExecutor(max_workers=1)
         self.pending = None
         self.gate = None
+        self.camera_generation = None
+        self.single_photo_token = None
 
     def _camera(self, command, args, data):
         session = self.studio.current
         if not self.gate or not session or session.closed:
             raise Conflict("Сначала включи камеру.")
+        if command == "discard-frame":
+            self.gate.pending = None
+            self.gate.reset()
+            return {**self.gate.report("edges"), **session.summary()}
         if command == "frame":
             ms = args.get("timeMs")
             if type(ms) is not int or not 0 <= ms < 2**53 or not 0 < len(data) <= PICTURES["frame"]:
                 raise ValueError("Проверь размер и время кадра.")
+            manual = args.get("manual", False)
+            automatic = args.get("automatic", True)
+            if (
+                args.get("format", "single") != "single"
+                or type(manual) is not bool
+                or type(automatic) is not bool
+            ):
+                raise ValueError("Проверь режим камеры.")
+            generation = args.get("generation", 0)
+            continuous = args.get("continuous", True)
+            if (
+                type(generation) is not int
+                or not 0 <= generation < 2**53
+                or type(continuous) is not bool
+            ):
+                raise ValueError("Проверь время кадра.")
+            if self.camera_generation != generation or not continuous:
+                self.camera_generation = generation
+                self.gate.pending = None
+                self.gate.reset()
             session.frames += 1
-            gray = preview(data)
-            return {
-                **self.gate.inspect(gray, ms, data),
-                "aspect": gray.shape[1] / gray.shape[0],
-                **session.summary(),
-            }
+            image = decode_camera(data)
+            result = self.gate.inspect(image, ms, data, automatic, manual)
+            if manual and self.gate.pending:
+                verified = self.gate.verify(self.gate.pending)
+                if verified is None:
+                    self.gate.pending = None
+                    result = self.gate.report("manual-review")
+                else:
+                    frame, q = verified
+                    # Save the exact independently verified geometry the
+                    # user reviewed. The JPEG is immutable.
+                    self.gate.pending.verified_quad = q.copy()
+                    result["reviewImage"] = base64.b64encode(
+                        encode(fit(archive_scan(upright(rectify(frame, q))[0]), 720), ".jpg", 92)
+                    ).decode()
+            aspect = image.shape[1] / image.shape[0]
+            return {**result, "aspect": aspect, **session.summary()}
         shot, self.gate.pending = self.gate.pending, None
         if shot is None:
             raise Conflict("Нет подтверждённого кадра.")
-        verified = shot.verify()
+        verified = (
+            (decode_camera(shot.raw), shot.verified_quad)
+            if shot.verified_quad is not None
+            else self.gate.verify(shot)
+        )
         if verified is None:
             return {**self.gate.report("edges"), **session.summary()}
-        item = session.save_camera_frame(*verified, shot.raw, shot.time_ms / 1000, shot.sharpness)
+        item = session.save_camera_frame(*verified, shot.raw, shot.timestamp / 1000, shot.sharpness)
         if not item:
             return {**self.gate.report("duplicate"), **session.summary()}
         self.gate.saved.append(shot.ink)
@@ -81,6 +124,9 @@ class MacEngine:
         with self.lane:
             self.wifi.stop()
         self.worker.shutdown(wait=True)
+        self.gate = None
+        self.camera_generation = None
+        self.single_photo_token = None
         self.studio.end()
         self.studio.finish_photos()
         self.studio.finder.close()
@@ -137,6 +183,8 @@ class MacEngine:
                 or args.get("access") != self.studio.library.token(self.client)
             ):
                 raise Conflict("Обнови список листов.")
+            if self.single_photo_token is not None:
+                raise Conflict("Закрой снимок перед изменением архива.")
             self.studio.finish_photos()
             self.studio.recent = None
             return self.sync_store.trash(args)
@@ -156,17 +204,26 @@ class MacEngine:
         if self.pending is not None and command not in READS:
             raise Conflict("Дождись завершения распознавания.")
         if command == "start":
+            if args.get("format", "single") != "single":
+                raise ValueError("Проверь режим камеры.")
+            if self.single_photo_token is not None:
+                raise Conflict("Закрой снимок перед съёмкой.")
             self._call("reserve", {})
             try:
                 result = self._call(command, args)
-                self.gate = ScanGate()
+                self.camera_generation = None
+                self.gate = SingleGate()
+                detector()
                 return result
             except Exception:
+                self.gate = None
+                self.camera_generation = None
                 self.studio.end()
                 raise
         if command == "end":
             self.gate = None
-        if command in {"frame", "commit-frame"}:
+            self.camera_generation = None
+        if command in {"frame", "commit-frame", "discard-frame"}:
             return self._camera(command, args, data)
         if command == "history":
             # Covers and trash are read-only, including their previous transcripts.
@@ -185,7 +242,13 @@ class MacEngine:
         if command in PICTURES:
             if not 0 < len(data) <= PICTURES[command]:
                 raise ValueError("Проверь размер снимка.")
-            return self._call(
+            single_only = args.get("singleOnly", False)
+            if type(single_only) is not bool:
+                raise ValueError("Проверь режим снимка.")
+            # Keep an unresolved camera draft constrained across manual
+            # rotation, even if a caller omits the mode flag on re-prepare.
+            single_only = single_only or self.single_photo_token is not None
+            result = self._call(
                 command,
                 {},
                 data,
@@ -194,7 +257,22 @@ class MacEngine:
                     "X-Auto-Orient": "1" if args.get("orient") else "0",
                 },
             )
+            if single_only:
+                self.single_photo_token = result["photo"]
+                result["singleOnly"] = True
+                result["mode"] = "single"
+                # The legacy file detector may identify a whole spread.
+                # Do not advertise its rectangle as a verified camera leaf.
+                result["corners"] = None
+            return result
+        is_camera_photo = (
+            self.single_photo_token is not None and args.get("photo") == self.single_photo_token
+        )
+        if command == "prepare" and is_camera_photo and args.get("mode") != "single":
+            raise ValueError("Разметь один лист или оставь исходное фото целиком.")
         result = self._call(command, args)
+        if command in {"prepare", "photo/cancel"} and is_camera_photo:
+            self.single_photo_token = None
         if command == "library":
             # Session names are only precise to one second and end in a random
             # suffix. Use the immutable frame file to order rapid imports.
@@ -287,8 +365,12 @@ def main():
     os.umask(0o077)
     os.environ["SSL_CERT_FILE"] = certifi.where()
     if sys.argv[1:] == ["--probe"]:
-        if classifier() is None or not all(
-            os.access(ROOT / ".build" / name, os.X_OK) for name in ("vision", "keychain")
+        if (
+            classifier() is None
+            or detector() is None
+            or not all(
+                os.access(ROOT / ".build" / name, os.X_OK) for name in ("vision", "keychain")
+            )
         ):
             raise RuntimeError("Missing resources")
         with tempfile.TemporaryDirectory() as directory:
