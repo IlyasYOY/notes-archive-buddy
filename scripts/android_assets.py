@@ -1,9 +1,54 @@
 """Local Android build assets. Never read sessions or personal photos."""
 
 import json
+import os
 import sys
+import tempfile
+import urllib.request
 
-from margin.files import ROOT, VAR, verified_model
+from margin.files import ROOT, VAR, digest, private_dir, verified_model
+
+
+def verified_page_model(*, download=False):
+    """Pin the public DocAligner release bytes independently of the Mac models."""
+    model = json.loads((ROOT / "mobile/models.lock.json").read_text())["page"]
+    directory = VAR / "models" / "page"
+    filename = model["file"]
+    dst = directory / filename
+
+    def valid(path):
+        return (
+            path.is_file()
+            and path.stat().st_size == model["size"]
+            and digest(path) == model["sha256"]
+        )
+
+    if valid(dst):
+        return dst
+    if not download:
+        raise FileNotFoundError("Нет проверенной модели границ листа. Выполни make models-page.")
+    private_dir(directory)
+    url = (
+        f"https://github.com/{model['repository']}/releases/download/{model['revision']}/{filename}"
+    )
+    print(f"↓ page/{filename}  {model['size'] / 1_000_000:.2f} MB", flush=True)
+    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as out:
+        tmp = directory / os.path.basename(out.name)
+        try:
+            with urllib.request.urlopen(url, timeout=90) as response:
+                while chunk := response.read(1024 * 1024):
+                    out.write(chunk)
+                    if out.tell() > model["size"]:
+                        raise ValueError(
+                            "Размер модели превышает указанный в mobile/models.lock.json"
+                        )
+            out.flush()
+            if not valid(tmp):
+                raise ValueError(f"Ошибка проверки SHA-256 файла {filename}")
+            os.replace(tmp, dst)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return dst
 
 
 def number_samples(folder):
@@ -120,7 +165,9 @@ def number_samples(folder):
 
 def main():
     app = ROOT / "mobile/android/app"
-    if "--fixture" in sys.argv:
+    if "--models" in sys.argv:
+        verified_page_model(download=True)
+    elif "--fixture" in sys.argv:
         import cv2 as cv
         import numpy as np
 
@@ -142,20 +189,29 @@ def main():
             if i == 3:
                 frame = cv.rotate(frame, cv.ROTATE_180)
             assert cv.imwrite(str(folder / f"spread{i}.jpg"), frame)
-        # API 36 imagefile sensor displays the left part of the portrait input.
-        sensor = np.full_like(spread, (48, 69, 79))
-        sensor[440:1160, 60:600] = cv.resize(spread, (540, 720), interpolation=cv.INTER_AREA)
+        # API 36 imagefile displays a cropped part of portrait input. Match the
+        # tested single-page POC composition: one upright leaf, dark surround.
+        # Keep the spread fixtures for import and explicit spread review.
+        sensor = np.full((1280, 960, 3), (47, 60, 58), np.uint8)
         VAR.mkdir(parents=True, exist_ok=True)
-        assert cv.imwrite(str(VAR / "camera.jpg"), sensor)
-        # Optional second imagefile sensor for changing spreads mid-request.
-        second = scene(paper(6)[0], paper(7)[0], size=(1200, 1600))
-        sensor[440:1160, 60:600] = cv.resize(second, (540, 720), interpolation=cv.INTER_AREA)
-        assert cv.imwrite(str(VAR / "camera-next.jpg"), sensor)
+        for filename, i in (("camera.jpg", 0), ("camera-next.jpg", 6)):
+            image = sensor.copy()
+            image[412:864, 101:411] = cv.resize(
+                paper(i)[0], (310, 452), interpolation=cv.INTER_AREA
+            )
+            assert cv.imwrite(str(VAR / filename), image)
+        # Dedicated failure/fallback test input; never read a user camera photo.
+        assert cv.imwrite(str(VAR / "camera-blank.jpg"), sensor)
+        # Exact former camera fixture; deliberate spread review only.
+        spread_sensor = np.full_like(spread, (48, 69, 79))
+        spread_sensor[440:1160, 60:600] = cv.resize(spread, (540, 720), interpolation=cv.INTER_AREA)
+        assert cv.imwrite(str(VAR / "camera-spread.jpg"), spread_sensor)
     else:
         model = verified_model("orientation") / "inference.onnx"
         folder = app / "build/generated/assets"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "orientation.onnx").write_bytes(model.read_bytes())
+        (folder / "page.onnx").write_bytes(verified_page_model().read_bytes())
         notices = folder / "licenses"
         notices.mkdir(exist_ok=True)
         for name, source in {

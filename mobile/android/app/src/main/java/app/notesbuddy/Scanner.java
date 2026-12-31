@@ -7,11 +7,14 @@ import android.os.Build;
 import android.os.SystemClock;
 import android.widget.FrameLayout;
 import androidx.camera.core.*;
+import androidx.camera.core.resolutionselector.*;
 import androidx.camera.lifecycle.ProcessCameraProvider;
 import androidx.camera.view.PreviewView;
 import androidx.exifinterface.media.ExifInterface;
+import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleOwner;
 import app.notesbuddy.ScanGate.Stage;
+import app.notesbuddy.singlepage.SinglePage;
 import com.facebook.react.bridge.*;
 import com.facebook.react.modules.core.DeviceEventManagerModule;
 import com.facebook.react.uimanager.*;
@@ -41,18 +44,33 @@ final class Scanner extends FrameLayout {
 
     @Override
     public void receiveCommand(Scanner view, String name, ReadableArray args) {
+      if ("capture".equals(name)) {
+        view.manualCapture();
+        return;
+      }
       if (!"torch".equals(name)) {
         super.receiveCommand(view, name, args);
         return;
       }
-      // A tap belongs only to the button state that was on screen.
       if (
+        args != null &&
+        args.size() == 1 &&
         args.getInt(0) == view.torchVersion &&
         view.torch != null &&
         !view.exposing &&
         view.pause.isEmpty() &&
         view.front == view.requestedFront
       ) view.torch.toggle();
+    }
+
+    @ReactProp(name = "automatic", defaultBoolean = true)
+    public void automatic(Scanner view, boolean enabled) {
+      if (view.automatic == enabled) return;
+      view.automatic = enabled;
+      view.generation++;
+      view.armAfter = SystemClock.elapsedRealtime() + 350;
+      view.guide.clear();
+      view.worker.execute(() -> view.resetSingle(false));
     }
 
     @ReactProp(name = "pause")
@@ -64,7 +82,7 @@ final class Scanner extends FrameLayout {
     public void discarded(Scanner view, String file) {
       if (file != null && file.equals(view.lastSaved)) {
         view.lastSaved = null;
-        view.worker.execute(view.gate::allowRetake);
+        view.worker.execute(() -> view.resetSingle(true));
       }
     }
 
@@ -76,19 +94,7 @@ final class Scanner extends FrameLayout {
 
     @ReactProp(name = "receipt")
     public void receipt(Scanner view, String receipt) {
-      if (view.pending == null || view.stopped) return;
-      if (("ok:" + view.pending).equals(receipt)) {
-        view.lastSaved = view.pending;
-        view.gate.saved(SystemClock.elapsedRealtime());
-        view.say(Stage.SAVED);
-      } else if (("error:" + view.pending).equals(receipt)) {
-        view.stats.finish(Logbook.Result.FAILED);
-        view.hint = null;
-        view.retryAfter = SystemClock.elapsedRealtime() + 1500;
-      } else return;
-      view.pending = null;
-      view.exposing = false;
-      view.busy = false;
+      view.finishReceipt(receipt);
     }
 
     public void onDropViewInstance(Scanner v) {
@@ -117,7 +123,12 @@ final class Scanner extends FrameLayout {
     acknowledged = "",
     lastSaved;
   private volatile String pending;
-  private final ScanGate gate = new ScanGate();
+  private SinglePage single;
+  private volatile boolean automatic = true;
+  private volatile boolean manualRequested;
+  private volatile long armAfter;
+  private List<String> pendingPages = List.of();
+  private byte[] pendingSignature;
   private long tick;
   private volatile long retryAfter;
   private Stage hint;
@@ -170,15 +181,18 @@ final class Scanner extends FrameLayout {
     });
   }
 
-  private final DisplayManager.DisplayListener rotations = new DisplayManager.DisplayListener() {
-    public void onDisplayAdded(int id) {}
+  private final DisplayManager.DisplayListener rotations =
+    new DisplayManager.DisplayListener() {
+      public void onDisplayAdded(int id) {}
 
-    public void onDisplayRemoved(int id) {}
+      public void onDisplayRemoved(int id) {}
 
-    public void onDisplayChanged(int id) {
-      if (!stopped && getDisplay() != null && id == getDisplay().getDisplayId()) updateRotation();
-    }
-  };
+      public void onDisplayChanged(int id) {
+        if (
+          !stopped && getDisplay() != null && id == getDisplay().getDisplayId()
+        ) updateRotation();
+      }
+    };
   private int rotation = -1;
   private volatile int generation;
 
@@ -187,9 +201,10 @@ final class Scanner extends FrameLayout {
     if (next == rotation) return;
     rotation = next;
     generation++;
+    armAfter = SystemClock.elapsedRealtime() + 350;
     guide.clear();
     if (!busy) say(Stage.SEARCH);
-    worker.execute(gate::reset);
+    worker.execute(() -> resetSingle(false));
     feed.setTargetRotation(next);
     analyzer.setTargetRotation(next);
     shutter.setTargetRotation(next);
@@ -209,22 +224,53 @@ final class Scanner extends FrameLayout {
         if (stopped) return;
         try {
           provider = future.get();
-          feed = new Preview.Builder().setTargetAspectRatio(AspectRatio.RATIO_4_3).build();
+          feed = new Preview.Builder()
+            .setTargetAspectRatio(AspectRatio.RATIO_4_3)
+            .build();
           feed.setSurfaceProvider(preview.getSurfaceProvider());
           var analysis = new ImageAnalysis.Builder().setBackpressureStrategy(
             ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
           );
-          if (singleStream) analysis.setTargetResolution(new android.util.Size(1200, 1600));
-          else analysis.setTargetAspectRatio(AspectRatio.RATIO_4_3);
+          if (singleStream) analysis.setTargetResolution(
+            new android.util.Size(1200, 1600)
+          );
+          else analysis.setResolutionSelector(
+            new ResolutionSelector.Builder()
+              .setAspectRatioStrategy(
+                AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
+              )
+              .setResolutionStrategy(
+                new ResolutionStrategy(
+                  new android.util.Size(960, 720),
+                  ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                )
+              )
+              .build()
+          );
           analyzer = analysis.build();
           analyzer.setAnalyzer(worker, this::analyze);
           shutter = new ImageCapture.Builder()
-            .setTargetAspectRatio(AspectRatio.RATIO_4_3)
+            .setResolutionSelector(
+              new ResolutionSelector.Builder()
+                .setAspectRatioStrategy(
+                  AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
+                )
+                .setResolutionStrategy(
+                  new ResolutionStrategy(
+                    new android.util.Size(4080, 3060),
+                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
+                  )
+                )
+                .build()
+            )
+            .setJpegQuality(100)
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
             .setFlashMode(ImageCapture.FLASH_MODE_OFF)
             .build();
           updateRotation();
-          ctx.getSystemService(DisplayManager.class).registerDisplayListener(rotations, null);
+          ctx
+            .getSystemService(DisplayManager.class)
+            .registerDisplayListener(rotations, null);
           reconcile();
         } catch (Exception e) {
           say(Stage.CAMERA_ERROR);
@@ -242,13 +288,19 @@ final class Scanner extends FrameLayout {
       torch = null;
     }
     generation++;
+    manualRequested = false;
     guide.clear();
     provider.unbind(feed, analyzer, shutter);
-    worker.execute(gate::reset);
+    worker.execute(() -> resetSingle(false));
   }
 
   private void reconcile() {
-    if (stopped || exposing) return;
+    if (stopped) return;
+    // A review waits for the archive receipt, but must turn off torch/camera.
+    if (exposing) {
+      if (pending != null && !pause.isEmpty()) releaseCamera();
+      return;
+    }
     if (!pause.isEmpty()) {
       releaseCamera();
       if (!pause.equals(acknowledged)) {
@@ -258,17 +310,37 @@ final class Scanner extends FrameLayout {
       return;
     }
     acknowledged = "";
-    if (shutter == null || !isAttachedToWindow() || (front == requestedFront && bound)) return;
+    if (
+      shutter == null ||
+      !isAttachedToWindow() ||
+      (front == requestedFront && bound)
+    ) return;
     releaseCamera();
     front = requestedFront;
     try {
       var owner = (LifecycleOwner) ctx.getCurrentActivity();
-      Camera camera = provider.bindToLifecycle(
+      CameraSelector selector = front
+        ? CameraSelector.DEFAULT_FRONT_CAMERA
+        : CameraSelector.DEFAULT_BACK_CAMERA;
+      Camera camera;
+      ViewPort viewport = preview.getViewPort();
+      if (viewport != null && !singleStream) {
+        UseCaseGroup group = new UseCaseGroup.Builder()
+          .setViewPort(viewport)
+          .addUseCase(feed)
+          .addUseCase(analyzer)
+          .addUseCase(shutter)
+          .build();
+        camera = provider.bindToLifecycle(owner, selector, group);
+      } else camera = provider.bindToLifecycle(
         owner,
-        front ? CameraSelector.DEFAULT_FRONT_CAMERA : CameraSelector.DEFAULT_BACK_CAMERA,
-        singleStream ? new UseCase[] { feed, analyzer } : new UseCase[] { feed, analyzer, shutter }
+        selector,
+        singleStream
+          ? new UseCase[] { feed, analyzer }
+          : new UseCase[] { feed, analyzer, shutter }
       );
       bound = true;
+      armAfter = SystemClock.elapsedRealtime() + 950;
       say(Stage.SEARCH);
       attachTorch(owner, camera);
     } catch (Exception e) {
@@ -282,7 +354,10 @@ final class Scanner extends FrameLayout {
       var lamp = front ? null : testLamp;
       if (lamp == null) {
         if (!info.hasFlashUnit()) return;
-        lamp = new ScanTorch.Lamp(info.getTorchState(), camera.getCameraControl()::enableTorch);
+        lamp = new ScanTorch.Lamp(
+          info.getTorchState(),
+          camera.getCameraControl()::enableTorch
+        );
       }
       torch = new ScanTorch(owner, info.getCameraState(), lamp, state -> {
         WritableMap value = Arguments.createMap();
@@ -301,8 +376,16 @@ final class Scanner extends FrameLayout {
     stopped = true;
     stats.finish(Logbook.Result.STOPPED);
     removeCallbacks(exposureTimeout);
-    ctx.getSystemService(DisplayManager.class).unregisterDisplayListener(rotations);
+    ctx
+      .getSystemService(DisplayManager.class)
+      .unregisterDisplayListener(rotations);
     guide.clear();
+    worker.execute(() -> {
+      if (single != null) try {
+        single.close();
+      } catch (Exception ignored) {}
+      single = null;
+    });
     worker.shutdown();
   }
 
@@ -320,57 +403,148 @@ final class Scanner extends FrameLayout {
     return edge;
   }
 
+  private void resetSingle(boolean forget) {
+    if (single != null) single.reset(forget);
+  }
+
+  private SinglePage detector() throws Exception {
+    if (single == null) single = new SinglePage(ctx);
+    return single;
+  }
+
+  private boolean resumed() {
+    return (
+      ctx.getCurrentActivity() instanceof LifecycleOwner owner &&
+      owner.getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)
+    );
+  }
+
+  private void manualCapture() {
+    if (
+      stopped ||
+      !bound ||
+      busy ||
+      exposing ||
+      !pause.isEmpty() ||
+      !resumed() ||
+      front != requestedFront
+    ) return;
+    if (singleStream) {
+      // Only old emulator HALs lack a dedicated still stream.
+      manualRequested = true;
+      return;
+    }
+    generation++;
+    busy = true;
+    exposing = true;
+    say(Stage.PROCESSING);
+    worker.execute(() -> resetSingle(false));
+    shoot(null, null, 0, true);
+  }
+
   private void analyze(ImageProxy image) {
     long now = SystemClock.elapsedRealtime();
-    try (Vision.Pool p = new Vision.Pool()) {
-      if (stopped || !bound || busy || now < retryAfter || now - tick < 160) return;
-      long interval = tick == 0 ? 0 : now - tick;
-      tick = now;
-      int current = generation;
+    int current = generation;
+    try {
+      if (stopped || !bound || busy) return;
+      boolean manual = manualRequested;
       int degrees = image.getImageInfo().getRotationDegrees();
-      ImageProxy.PlaneProxy plane = image.getPlanes()[0];
-      Mat gray = p.keep(
-        new Mat(image.getHeight(), image.getWidth(), CvType.CV_8UC1, plane.getBuffer(), plane.getRowStride())
-      );
-      ScanGate.Reading reading = gate.inspect(gray, now);
-      if (android.util.Log.isLoggable("BuddyHold", android.util.Log.DEBUG)) {
-        android.util.Log.d(
-          "BuddyHold",
-          "intervalMs=" +
-            interval +
-            " analysisMs=" +
-            (SystemClock.elapsedRealtime() - now) +
-            " stage=" +
-            reading.stage() +
-            " heldMs=" +
-            reading.heldMs() +
-            " restart=" +
-            reading.restart()
-        );
+      if (manual && singleStream) {
+        manualRequested = false;
+        Bitmap snapshot = image.toBitmap();
+        post(() -> {
+          if (
+            stopped ||
+            !bound ||
+            busy ||
+            exposing ||
+            current != generation ||
+            !pause.isEmpty() ||
+            !resumed()
+          ) {
+            snapshot.recycle();
+            return;
+          }
+          manualRequested = false;
+          busy = true;
+          exposing = true;
+          say(Stage.PROCESSING);
+          shoot(null, snapshot, degrees, true);
+        });
+        return;
       }
-      Matrix sensorToBuffer = new Matrix(image.getImageInfo().getSensorToBufferTransformMatrix());
-      double[] expected = reading.stage() == Stage.PROCESSING
-        ? Vision.normalized(reading.corners(), gray.cols(), gray.rows(), degrees)
+      if (
+        now < retryAfter ||
+        (now - tick < 160 && (single == null || !single.awaiting()))
+      ) return;
+      tick = now;
+      SinglePage.Reading reading = detector().analyze(
+        image,
+        now,
+        current,
+        automatic,
+        armAfter
+      );
+      Bitmap snapshot = reading.confirmed() != null && singleStream
+        ? image.toBitmap()
         : null;
-      Bitmap snapshot = expected != null && singleStream ? image.toBitmap() : null;
-      if (expected != null) busy = true;
       post(() -> {
-        if (stopped || !bound || current != generation) {
+        if (
+          stopped ||
+          !bound ||
+          busy ||
+          exposing ||
+          current != generation ||
+          !pause.isEmpty() ||
+          !resumed()
+        ) {
           if (snapshot != null) snapshot.recycle();
-          if (reading.stage() == Stage.PROCESSING) busy = false;
           return;
         }
-        guide.show(reading, sensorToBuffer, now);
-        say(displayEdge(reading.stage(), degrees, front));
-        if (expected != null) {
+        Stage stage = Stage.valueOf(reading.stage());
+        var observation = reading.observation();
+        if (observation != null) {
+          guide.showSingle(
+            new ScanGate.Reading(
+              stage,
+              observation.rawCorners(),
+              reading.heldMs()
+            ),
+            observation.sensorToBuffer(),
+            observation.normalized(),
+            observation.width / (float) observation.height,
+            front
+          );
+        } else guide.clear();
+        say(stage);
+        if (reading.confirmed() != null) {
+          if (
+            !automatic ||
+            !SinglePage.canFire(reading, SystemClock.elapsedRealtime())
+          ) {
+            if (snapshot != null) snapshot.recycle();
+            say(Stage.HOLD);
+            return;
+          }
+          // Actual ownership is claimed only on the UI thread. A manual tap
+          // may arrive between preview analysis and this runnable. Whichever
+          // owns the shot clears the pending request and wins exactly once.
+          boolean useManual = singleStream && manualRequested;
+          manualRequested = false;
+          busy = true;
           exposing = true;
-          shoot(expected, snapshot, degrees);
+          shoot(
+            useManual ? null : reading.confirmed(),
+            snapshot,
+            degrees,
+            useManual
+          );
         }
       });
-    } catch (Exception e) {
-      gate.reset();
+    } catch (Exception | OutOfMemoryError e) {
+      resetSingle(false);
       post(() -> {
-        if (stopped || !bound || exposing) return;
+        if (stopped || !bound || exposing || busy || current != generation) return;
         guide.clear();
         say(Stage.CAMERA_ERROR);
       });
@@ -379,88 +553,232 @@ final class Scanner extends FrameLayout {
     }
   }
 
-  private File taking;
+  // Only the arrival of a camera frame has a deadline. After arrival the
+  // worker owns the intact JPEG and may take longer for a large local crop.
+  static final class ExposureDeadline {
+    private final java.util.concurrent.atomic.AtomicBoolean awaiting = new java.util.concurrent.atomic.AtomicBoolean(true);
+    boolean arrive() { return awaiting.compareAndSet(true, false); }
+    boolean expire() { return awaiting.compareAndSet(true, false); }
+  }
+  private volatile File taking;
+  private ExposureDeadline exposure;
   private final Runnable exposureTimeout = () -> {
-    if (stopped || taking == null) return;
-    // A dead provider may never dispatch an ImageCapture callback. A late
-    // result must not complete a different exposure, or enter the archive.
+    if (stopped || taking == null || exposure == null || !exposure.expire()) return;
     failed(taking);
     releaseCamera();
     if (pause.isEmpty()) reconcile();
   };
 
-  private void shoot(double[] expected, Bitmap snapshot, int degrees) {
-    if (stopped) return;
-    File path = new File(ctx.getFilesDir(), "scans/" + UUID.randomUUID() + ".jpg");
-    // CameraX fixes the file orientation at exposure. A display rotation
-    // after this point must not discard a shot already announced to JS.
+  private void shoot(
+    SinglePage.Observation expected,
+    Bitmap snapshot,
+    int degrees,
+    boolean manual
+  ) {
+    if (stopped) {
+      if (snapshot != null) snapshot.recycle();
+      return;
+    }
+    File path = new File(
+      ctx.getFilesDir(),
+      "scans/" + UUID.randomUUID() + ".jpg"
+    );
     taking = path;
-    postDelayed(exposureTimeout, 12000);
+    ExposureDeadline deadline = new ExposureDeadline();
+    exposure = deadline;
     if (snapshot != null) {
+      // The older virtual camera already delivered its frame.
+      deadline.arrive();
       worker.execute(() -> {
         try {
           try (FileOutputStream stream = new FileOutputStream(path)) {
-            if (!snapshot.compress(Bitmap.CompressFormat.JPEG, 100, stream)) throw new IOException();
+            if (
+              !snapshot.compress(Bitmap.CompressFormat.JPEG, 100, stream)
+            ) throw new IOException();
+            stream.getFD().sync();
           }
           ExifInterface exif = new ExifInterface(path);
-          exif.setAttribute(ExifInterface.TAG_ORIENTATION, String.valueOf(ExifInterface.ORIENTATION_NORMAL));
+          exif.setAttribute(
+            ExifInterface.TAG_ORIENTATION,
+            String.valueOf(ExifInterface.ORIENTATION_NORMAL)
+          );
           exif.rotate(degrees);
           exif.saveAttributes();
-          ctx.getMainExecutor().execute(() -> captured(path, expected));
-        } catch (Exception e) {
-          ctx.getMainExecutor().execute(() -> failed(path));
+          prepare(path, expected, null, manual);
+        } catch (Exception | OutOfMemoryError e) {
+          post(() -> failed(path));
         } finally {
           snapshot.recycle();
         }
       });
       return;
     }
+    postDelayed(exposureTimeout, 12000);
     try {
       shutter.takePicture(
-        new ImageCapture.OutputFileOptions.Builder(path).build(),
-        ctx.getMainExecutor(),
-        new ImageCapture.OnImageSavedCallback() {
-          public void onImageSaved(ImageCapture.OutputFileResults result) {
-            captured(path, expected);
+        worker,
+        new ImageCapture.OnImageCapturedCallback() {
+          @Override
+          public void onCaptureSuccess(ImageProxy frame) {
+            Object geometry = null;
+            try {
+              if (taking != path || stopped || !deadline.arrive()) return;
+              post(() -> { if (taking == path) removeCallbacks(exposureTimeout); });
+              geometry = SinglePage.writeStill(frame, path);
+            } catch (Exception | OutOfMemoryError e) {
+              if (!path.isFile()) {
+                post(() -> failed(path));
+                return;
+              }
+            } finally {
+              frame.close();
+            }
+            prepare(path, expected, geometry, manual);
           }
 
+          @Override
           public void onError(ImageCaptureException e) {
-            failed(path);
+            if (deadline.expire()) post(() -> failed(path));
           }
         }
       );
     } catch (RuntimeException failure) {
-      failed(path);
+      if (deadline.expire()) failed(path);
     }
   }
 
-  private void captured(File path, double[] expected) {
+  private void prepare(
+    File path,
+    SinglePage.Observation expected,
+    Object geometry,
+    boolean manual
+  ) {
     if (stopped || taking != path) {
       path.delete();
       return;
     }
+    File scan = new File(path.getParentFile(), UUID.randomUUID() + ".png");
+    SinglePage.Prepared prepared = null;
+    try {
+      prepared = detector().prepare(path, scan, expected, geometry);
+    } catch (Exception | OutOfMemoryError ignored) {
+      scan.delete();
+    }
+    if (prepared == null || !prepared.accepted()) scan.delete();
+    SinglePage.Prepared result = prepared;
+    // Only remember the actual still. An old preview might show a
+    // different leaf if the user explicitly keeps an uncertain original.
+    byte[] remembered = prepared == null ? null : prepared.signature();
+    post(() -> captured(path, result, remembered, manual));
+  }
+
+  private void captured(File path, SinglePage.Prepared result, byte[] remembered, boolean manual) {
+    List<String> pages = result != null && result.accepted()
+      ? List.of(result.name())
+      : List.of();
+    if (stopped || taking != path) {
+      path.delete();
+      for (String name : pages) new File(path.getParentFile(), name).delete();
+      return;
+    }
     removeCallbacks(exposureTimeout);
     taking = null;
+    exposure = null;
     pending = path.getName();
+    pendingPages = pages;
+    pendingSignature = remembered;
+    Logbook.record(
+      Logbook.Event.CAPTURE,
+      pages.isEmpty() ? Logbook.Result.FAILED : Logbook.Result.OK
+    );
+    // A manual scan or uncertain result must be reviewed, without leaving a
+    // live camera/torch behind the review image. The original always exists.
+    if (manual || pages.isEmpty()) releaseCamera();
     WritableMap capture = Arguments.createMap();
     capture.putString("name", pending);
-    WritableArray outline = Arguments.createArray();
-    for (double value : expected) outline.pushDouble(value);
-    capture.putArray("outline", outline);
+    capture.putBoolean("manual", manual);
+    WritableArray names = Arguments.createArray();
+    for (String name : pages) names.pushString(name);
+    capture.putArray("pages", names);
     emit("buddyShot", capture);
   }
 
+  private void finishReceipt(String receipt) {
+    if (pending == null || stopped) return;
+    String name = pending;
+    boolean ok = ("ok:" + name).equals(receipt),
+      discard = ("discard:" + name).equals(receipt),
+      error = ("error:" + name).equals(receipt);
+    if (!ok && !discard && !error) return;
+    List<String> files = pendingPages;
+    byte[] signature = pendingSignature;
+    pending = null;
+    pendingPages = List.of();
+    pendingSignature = null;
+    if (ok) {
+      lastSaved = name;
+      retryAfter = SystemClock.elapsedRealtime() + ScanGate.PAGE_TURN_MS;
+      worker.execute(() -> {
+        if (single != null) single.remember(signature);
+      });
+      say(Stage.SAVED);
+    } else {
+      retryAfter = SystemClock.elapsedRealtime() + 400;
+      worker.execute(() -> {
+        resetSingle(false);
+        if (discard) cleanupDiscard(name, files);
+      });
+      stats.finish(error ? Logbook.Result.FAILED : Logbook.Result.CANCEL);
+      say(error ? Stage.SHOT_ERROR : Stage.SEARCH);
+    }
+    exposing = false;
+    busy = false;
+    reconcile();
+  }
+
+  private void cleanupDiscard(String name, List<String> pages) {
+    // The user explicitly discarded this pending shot. A save may have
+    // committed before an interrupted response, so never reclaim referenced
+    // or staged media; on uncertainty leave it for normal startup pruning.
+    try {
+      Store store = new Store(ctx);
+      try {
+        synchronized (Store.transfers) {
+          new Requests(store).transaction(() -> {
+            String archive = store.read();
+            var retained = archive.isEmpty()
+              ? new HashSet<String>()
+              : Expiry.files(new org.json.JSONObject(archive));
+            retained.addAll(store.staged());
+            var candidates = new HashSet<String>(pages);
+            candidates.add(name);
+            candidates.add(name.substring(0, name.length() - 4) + ".png");
+            for (int side = 0; side < 2; side++) candidates.add(
+              Vision.spreadName(name, side)
+            );
+            for (String candidate : candidates)
+              if (!retained.contains(candidate)) store.file(candidate).delete();
+            return null;
+          });
+        }
+      } finally {
+        store.db.close();
+      }
+    } catch (Exception ignored) {}
+  }
+
   private void failed(File path) {
-    path.delete();
+    // A delayed failure callback must never unlink a committed original.
     if (stopped || taking != path) return;
+    path.delete();
     removeCallbacks(exposureTimeout);
     taking = null;
+    exposure = null;
     retryAfter = SystemClock.elapsedRealtime() + 1500;
     exposing = false;
     busy = false;
+    worker.execute(() -> resetSingle(false));
     say(Stage.SHOT_ERROR);
-    // JS cancels any pending transition on error. Don't confirm a
-    // preview or exit for an exposure that didn't reach the archive.
     if (pause.equals("hidden")) reconcile();
   }
 }

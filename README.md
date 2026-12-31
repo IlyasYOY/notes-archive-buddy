@@ -3,7 +3,7 @@
 [![Android](https://github.com/IlyasYOY/notes-archive-buddy/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/IlyasYOY/notes-archive-buddy/actions/workflows/android.yml)
 [![macOS](https://github.com/IlyasYOY/notes-archive-buddy/actions/workflows/macos.yml/badge.svg?branch=main)](https://github.com/IlyasYOY/notes-archive-buddy/actions/workflows/macos.yml)
 
-Scan paper notebooks on your phone or Mac. Notes Archive Buddy finds the edges, straightens the image, splits two-page spreads and keeps the original. Scan a whole notebook first, then sort the pages in the Stack.
+Scan paper notebooks on your phone or Mac. The Android camera finds one page at a time, automatically or with a capture button, straightens it and keeps the original. Imported photos and the Mac scanner can also split two-page spreads. Scan a whole notebook first, then sort the pages in the Stack.
 
 <table>
 <tr><th>Android</th><th>macOS</th></tr>

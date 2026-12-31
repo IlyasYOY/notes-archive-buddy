@@ -210,8 +210,8 @@ export class Session {
       await this.sync();
     });
   }
-  capture(file: string, images: string[]) {
-    return this.change((doc) => addFrame(doc, file, images, false), [], true);
+  capture(file: string, images: string[], full = false) {
+    return this.change((doc) => addFrame(doc, file, images, full), [], true);
   }
   change(apply: Change, imported?: string[], isCapture = false) {
     return this.serial(async () => {

@@ -44,6 +44,43 @@ public class FlowTest {
   }
 
   @Test
+  public void explicitSpread() throws Exception {
+    Store store = new Store(context);
+    try {
+      Vision vision = new Vision(context);
+      File spread = store.file(UUID.randomUUID() + ".jpg");
+      File single = store.file(UUID.randomUUID() + ".jpg");
+      for (File file : List.of(spread, single)) {
+        try (var in = instr.getContext().getAssets().open(file == spread ? "spread.jpg" : "page0.jpg");
+          var out = new FileOutputStream(file)) {
+          Store.copy(in, out, 32000000);
+        }
+      }
+      byte[] original = java.nio.file.Files.readAllBytes(spread.toPath());
+      var expected = vision.prepare(spread, false, null);
+      var pages = vision.prepareSpread(spread);
+      assertEquals(2, pages.size());
+      assertNotEquals(pages.get(0), pages.get(1));
+      for (int side = 0; side < 2; side++) {
+        assertEquals(Vision.spreadName(spread.getName(), side), pages.get(side));
+        assertArrayEquals(java.nio.file.Files.readAllBytes(store.file(expected.get(side)).toPath()),
+          java.nio.file.Files.readAllBytes(store.file(pages.get(side)).toPath()));
+      }
+      assertArrayEquals(original, java.nio.file.Files.readAllBytes(spread.toPath()));
+      try {
+        vision.prepareSpread(single);
+        fail("single page must not be split");
+      } catch (IOException expectedFailure) {
+        for (int side = 0; side < 2; side++)
+          assertFalse(store.file(Vision.spreadName(single.getName(), side)).exists());
+      }
+      assertEquals("", store.read());
+    } finally {
+      store.close();
+    }
+  }
+
+  @Test
   public void nativeArchive() throws Exception {
     org.junit.Assume.assumeTrue(context.getPackageName().endsWith(".uitest"));
     Vault vault = new Vault(context);

@@ -1,6 +1,6 @@
 SHELL := /bin/sh
 PY = uv run --offline --no-sync --no-cache python
-.PHONY: help setup models-orientation test test-model check
+.PHONY: help setup models-orientation models-page test test-model check
 help:
 	@printf '%s\n' 'make setup && make check          Offline tests after setup' \
 	'make setup-mac-native && make mac-native      Build the macOS app' \
@@ -11,6 +11,9 @@ help:
 
 setup:
 	uv sync --locked --inexact
+
+models-page:
+	$(PY) -m scripts.android_assets --models
 
 models-orientation:
 	$(PY) -c 'from margin.files import verified_model; verified_model("orientation", download=True)'
@@ -28,7 +31,7 @@ check: test
 .PHONY: android-setup android-assets android-check android-apk android-release android-fixture android-test
 android-setup:
 	uv sync --locked --inexact
-	$(MAKE) models-orientation
+	$(MAKE) models-orientation models-page
 	cd mobile && npm ci --no-audit --no-fund
 
 android-assets:

@@ -603,4 +603,33 @@ public class ScannerTest {
       assertFalse(Vision.matches(bounds, actual));
     }
   }
+  @Test public void exposureDeadlineStopsAtArrival() {
+    var delivered = new Scanner.ExposureDeadline();
+    assertTrue(delivered.arrive());
+    assertFalse("processing cannot expire an arrived JPEG", delivered.expire());
+    assertFalse(delivered.arrive());
+    var timedOut = new Scanner.ExposureDeadline();
+    assertTrue(timedOut.expire());
+    assertFalse("late frame cannot claim an expired shot", timedOut.arrive());
+  }
+
+  @Test public void coldStartPrunesIncompleteCapturedJpegOnly() throws Exception {
+    var ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+    java.io.File directory = java.nio.file.Files.createTempDirectory(ctx.getCacheDir().toPath(), "pruning").toFile();
+    java.io.File incomplete = new java.io.File(directory, java.util.UUID.randomUUID() + ".jpg.tmp");
+    java.io.File retained = new java.io.File(directory, java.util.UUID.randomUUID() + ".jpg");
+    java.io.File staged = new java.io.File(directory, java.util.UUID.randomUUID() + ".png");
+    java.io.File other = new java.io.File(directory, "other.jpg.tmp");
+    try {
+      for (var f : java.util.List.of(incomplete, retained, staged, other)) assertTrue(f.createNewFile());
+      ArchiveModule.pruneMedia(directory, java.util.Set.of(retained.getName(), staged.getName()));
+      assertFalse(incomplete.exists());
+      assertTrue(retained.exists());
+      assertTrue(staged.exists());
+      assertTrue(other.exists());
+    } finally {
+      for (var f : java.util.List.of(incomplete, retained, staged, other)) f.delete();
+      directory.delete();
+    }
+  }
 }
