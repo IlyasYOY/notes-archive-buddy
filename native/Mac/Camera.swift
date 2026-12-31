@@ -360,7 +360,12 @@ final class Scanner {
                     guide = update
                     return
                 }
-                let analysisDeadline = frame.arrival.advanced(by: .milliseconds(800))
+                // A slow global search is provisional: only a newer
+                // independently checked frame can yield a commit ticket.
+                // Keep the original 800 ms commit-age limit; allow the
+                // provisional result up to the 1 s sensor timestamp gap.
+                let budget = update.status == "processing" ? 800 : 1000
+                let analysisDeadline = frame.arrival.advanced(by: .milliseconds(budget))
                 guard ContinuousClock.now < analysisDeadline else {
                     try await processor.apply("discard-frame")
                     return

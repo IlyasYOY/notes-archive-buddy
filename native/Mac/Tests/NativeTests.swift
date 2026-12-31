@@ -364,14 +364,15 @@ enum NativeTests {
         let start = ContinuousClock.now
         for _ in 0..<3 {
             await source.frame?(CameraFrame(jpeg: c, timeMs: time(start,4000)))
-            try check(scanner.testAnalysisMS >= 600 && scanner.testAnalysisMS < 800, "Медленный анализ не просрочил кадр")
             print("Slow fixture arrival-to-result: \(Int(scanner.testAnalysisMS)) ms")
+            try check(scanner.testAnalysisMS >= 600 && scanner.testAnalysisMS < 1000, "Медленный предварительный анализ не просрочил кадр")
         }
         try check(scanner.report?.captures == 1 && scanner.guide?.status == "confirming", "Требуется новый кадр")
         // Do not wait for the screenshot animation: the next frame needs
         // to be genuinely fresh and keep the original sensor timestamp gap.
         try await snap(preview, "21-single-auto-confirm", wait: 0)
         await source.frame?(CameraFrame(jpeg: c, timeMs: time(start,4000)))
+        try check(scanner.testAnalysisMS < 600, "Подтверждение не повторяет медленный глобальный поиск")
         try check(scanner.report?.captures == 2 && scanner.report?.pages == 2, "Медленный детектор: один лист автоматически")
         print("Fresh fixture arrival-to-result: \(Int(scanner.testAnalysisMS)) ms; commit: \(Int(scanner.testCommitMS)) ms")
         try await Task.sleep(for: .milliseconds(1510))
@@ -421,7 +422,15 @@ enum NativeTests {
         stopped.testFrame = e
         for t in [0,160,320] { await second.frame?(CameraFrame(jpeg: e,timeMs: t)) }
         try check(stopped.guide?.status == "confirming", "Новый кадр перед остановкой")
-        let finish = Task { await second.frame?(CameraFrame(jpeg: e,timeMs: 480)) }
+        // A proof that arrives too late keeps the original commit deadline.
+        await second.frame?(CameraFrame(jpeg: e, timeMs: 480,
+            arrival: .now.advanced(by: .milliseconds(-820))))
+        try check(stopped.testAnalysisMS >= 800 && stopped.report?.captures == 0 &&
+                  !FileManager.default.fileExists(atPath: base.appending(path: "saving-single").path),
+                  "Просроченное подтверждение не записано")
+        for t in [640,800,960] { await second.frame?(CameraFrame(jpeg: e,timeMs: t)) }
+        try check(stopped.guide?.status == "confirming", "Новая серия после просроченного подтверждения")
+        let finish = Task { await second.frame?(CameraFrame(jpeg: e,timeMs: 1120)) }
         try await until("Single-page commit in progress") {
             FileManager.default.fileExists(atPath: base.appending(path: "saving-single").path)
         }

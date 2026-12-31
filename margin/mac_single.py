@@ -567,6 +567,20 @@ class SingleGate:
         prior = self.prior
         if prior is not None and not 0 < now - prior <= MAX_GAP_MS:
             self.reset()
+        if automatic and not manual and self.confirm and self.last is not None:
+            # Confirm on a genuinely newer image with the previous fixed quad.
+            # Do not repeat the costly global search: a moving or changed leaf
+            # must fail independent geometry and strict identity instead of
+            # being re-centered. The eventual still is still redetected.
+            if self.last_shape == image.shape:
+                expected = self.last.normal(image.shape)
+                proof = assess(image, self.last.q, True, expected, independent=True)
+                if proof.q is not None and compatible(self.last.page, proof.page, strict=True):
+                    proof.raw, proof.timestamp = raw, now
+                    self.pending = proof
+                    self.reset()
+                    return self.report("processing", proof.normal(image.shape))
+            self.reset()
         current = candidates(image, not manual)
         if current.q is None:
             self.reset()
@@ -588,23 +602,11 @@ class SingleGate:
             and np.linalg.norm(corners - self.anchor, axis=1).max() < 0.045
             and compatible(self.last.page, current.page)
         )
-        if stable and self.confirm:
-            # Corroborate on the exact previous crop, not a newly re-centered
-            # view that could conceal movement between capture opportunities.
-            fixed = cv.cvtColor(warp(image, self.last.q), cv.COLOR_BGR2GRAY)
-            stable = np.linalg.norm(
-                corners - self.last.normal(image.shape), axis=1
-            ).max() <= 0.018 and compatible(self.last.page, fixed, strict=True)
         if not stable:
             self.reset()
             self.anchor = corners
             self.since = now
             self.count = 1
-        elif self.confirm:
-            # A strictly newer frame passed both ink and geometric checks.
-            self.pending = current
-            self.reset()
-            return self.report("processing", corners)
         else:
             self.count += 1
             self.held = now - self.since

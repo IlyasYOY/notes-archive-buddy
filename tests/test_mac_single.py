@@ -50,6 +50,32 @@ def test_single_page_fresh_then_full_resolution(tmp_path):
 
 
 @model_test
+def test_newer_confirmation_uses_fixed_geometry_not_global_search(monkeypatch):
+    raw = capture(5)
+    image = decode_camera(raw)
+    gate = mac_single.SingleGate()
+    for now in (0, 820, 1640):
+        result = gate.inspect(image, now, raw)
+    assert result["status"] == "confirming" and gate.pending is None
+    # Even when each initial search is slow, a newer fixed-quad proof can
+    # finish promptly. It requires original-pixel physical edges + strict ink.
+    with monkeypatch.context() as scoped:
+
+        def no_global_search(*args, **kwargs):
+            raise AssertionError("Confirmation must not re-run the global detector")
+
+        scoped.setattr(mac_single, "candidates", no_global_search)
+        assert gate.inspect(image, 2460, raw)["status"] == "processing"
+    assert gate.verify(gate.pending) is not None
+    gate = mac_single.SingleGate()
+    for now in (0, 820, 1640):
+        gate.inspect(image, now, raw)
+    different = capture(7)
+    assert gate.inspect(decode_camera(different), 2460, different)["status"] != "processing"
+    assert gate.pending is None
+
+
+@model_test
 def test_manual_review_retry_and_no_archive_until_save(tmp_path):
     with closing(MacEngine(tmp_path)) as engine:
         engine.request("start", {})
